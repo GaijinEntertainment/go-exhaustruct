@@ -1,0 +1,107 @@
+package astutil_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"dev.gaijin.team/go/exhaustruct/v5/internal/astutil"
+)
+
+func Test_ModuleResolver_Resolve(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "model"), 0o750))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "empty"), 0o750))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "model", "model.go"),
+		[]byte("package model\n"),
+		0o600,
+	))
+
+	resolver := astutil.NewModuleResolverAt(root, "example.com/repro")
+
+	tests := []struct {
+		name         string
+		giveFilename string
+		wantPath     string
+		wantOK       bool
+	}{
+		{
+			name:         "main module file",
+			giveFilename: "example.com/repro/model/model.go",
+			wantPath:     filepath.Join(root, "model", "model.go"),
+			wantOK:       true,
+		},
+		{
+			name:         "prefix is not an element boundary",
+			giveFilename: "example.com/reprofoo/model/model.go",
+			wantPath:     "",
+			wantOK:       false,
+		},
+		{
+			name:         "module path alone",
+			giveFilename: "example.com/repro",
+			wantPath:     "",
+			wantOK:       false,
+		},
+		{
+			name:         "absolute filename",
+			giveFilename: filepath.Join(root, "model", "model.go"),
+			wantPath:     "",
+			wantOK:       false,
+		},
+		{
+			name:         "parent traversal",
+			giveFilename: "example.com/repro/../secret.go",
+			wantPath:     "",
+			wantOK:       false,
+		},
+		{
+			name:         "inner parent traversal",
+			giveFilename: "example.com/repro/model/../../secret.go",
+			wantPath:     "",
+			wantOK:       false,
+		},
+		{
+			name:         "goroot placeholder",
+			giveFilename: "$GOROOT/src/strings/builder.go",
+			wantPath:     "",
+			wantOK:       false,
+		},
+		{
+			name:         "missing file",
+			giveFilename: "example.com/repro/model/missing.go",
+			wantPath:     "",
+			wantOK:       false,
+		},
+		{
+			name:         "directory",
+			giveFilename: "example.com/repro/empty",
+			wantPath:     "",
+			wantOK:       false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := resolver.Resolve(tt.giveFilename)
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.wantPath, got)
+		})
+	}
+}
+
+func Test_ModuleResolver_Resolve_EmptyModulePath(t *testing.T) {
+	t.Parallel()
+
+	got, ok := astutil.NewModuleResolverAt(t.TempDir(), "").Resolve("model/model.go")
+	assert.False(t, ok)
+	assert.Empty(t, got)
+}
