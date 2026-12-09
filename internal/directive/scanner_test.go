@@ -677,3 +677,53 @@ func Test_Scanner_Lookup_TrimmedFilename(t *testing.T) {
 
 	assert.Equal(t, directive.Directives{directive.Optional}, got)
 }
+
+func Test_Scanner_Lookup_TrimmedFilename_DirectiveKinds(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "types.go"),
+		[]byte(`package model
+
+//exhaustruct:ignore
+type Ignored struct{ Name string }
+
+//exhaustruct:enforce
+type Enforced struct{ Name string }
+
+type Fields struct {
+	Name string //exhaustruct:optional
+	Age  int    //exhaustruct:enforce
+}
+`),
+		0o600,
+	))
+
+	fp := astutil.NewFileParser(astutil.WithPathResolver(astutil.NewModuleResolverAt(root, "example.com/repro")))
+	scanner := directive.NewScanner(fp)
+	fset := token.NewFileSet()
+
+	tests := []struct {
+		name string
+		line int
+		want directive.Directives
+	}{
+		{"ignore on a type", 4, directive.Directives{directive.Ignore}},
+		{"enforce on a type", 7, directive.Directives{directive.Enforce}},
+		{"optional on a field", 10, directive.Directives{directive.Optional}},
+		{"enforce on a field", 11, directive.Directives{directive.Enforce}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := scanner.Lookup(fset, token.Position{
+				Filename: "example.com/repro/types.go",
+				Line:     tt.line,
+			})
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

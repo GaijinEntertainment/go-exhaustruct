@@ -594,3 +594,23 @@ func TestFileParser_ProcessFilename_ResolvedFileMissing(t *testing.T) {
 	assert.Equal(t, uint64(1), misses)
 	assert.Equal(t, 1, resolver.calls)
 }
+
+func TestFileParser_ProcessFilename_ResolvedSyntaxError(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "broken.go"),
+		[]byte("package model\n\ntype Filter struct {\n"),
+		0o600,
+	))
+
+	fp := astutil.NewFileParser(astutil.WithPathResolver(astutil.NewModuleResolverAt(root, "example.com/repro")))
+	fset := token.NewFileSet()
+
+	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/broken.go"))
+	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/broken.go"))
+
+	_, misses, _ := fp.Stats()
+	assert.Equal(t, uint64(1), misses)
+}

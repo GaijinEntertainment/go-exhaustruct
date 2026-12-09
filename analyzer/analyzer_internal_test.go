@@ -33,18 +33,20 @@ func TestNewProcessor_InstallsDefaultResolver(t *testing.T) {
 	assert.Contains(t, got, directive.Optional)
 }
 
-// directiveLine returns the 1-based line of the first //exhaustruct:optional
-// comment in source.
+// directiveLine returns the 1-based line of the first inline
+// //exhaustruct:optional comment in source. A standalone comment targets the
+// following line, so it cannot be used as the lookup position.
 func directiveLine(t *testing.T, source string) int {
 	t.Helper()
 
 	for i, line := range strings.Split(source, "\n") {
-		if strings.Contains(line, "//exhaustruct:optional") {
+		before, _, found := strings.Cut(line, "//exhaustruct:optional")
+		if found && strings.TrimSpace(before) != "" {
 			return i + 1
 		}
 	}
 
-	t.Fatal("no //exhaustruct:optional line in source")
+	t.Fatal("no inline //exhaustruct:optional line in source")
 
 	return 0
 }

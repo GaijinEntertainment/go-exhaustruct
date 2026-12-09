@@ -49,17 +49,13 @@ func NewModuleResolverAt(root, modulePath string) *ModuleResolver {
 // sit under the module path at an element boundary, the result must stay inside
 // the module root, and only an existing regular file is accepted.
 func (r *ModuleResolver) Resolve(filename string) (string, bool) {
-	if r.root == "" || r.modulePath == "" || filepath.IsAbs(filename) {
-		return "", false
-	}
-
-	remainder, ok := strings.CutPrefix(filepath.ToSlash(filename), filepath.ToSlash(r.modulePath)+"/")
-	if !ok || remainder == "" || slices.Contains(strings.Split(remainder, "/"), "..") {
+	remainder, ok := r.relativePath(filename)
+	if !ok {
 		return "", false
 	}
 
 	resolved := filepath.Join(r.root, filepath.FromSlash(remainder))
-	if !isWithin(r.root, resolved) {
+	if !isWithin(r.root, resolved) || hasNestedModule(r.root, resolved) {
 		return "", false
 	}
 
@@ -69,6 +65,34 @@ func (r *ModuleResolver) Resolve(filename string) (string, bool) {
 	}
 
 	return resolved, true
+}
+
+// relativePath returns filename's path below the module root, or false when the
+// name is not a module-relative path this resolver may read.
+func (r *ModuleResolver) relativePath(filename string) (string, bool) {
+	if r == nil || r.root == "" || r.modulePath == "" || filepath.IsAbs(filename) {
+		return "", false
+	}
+
+	remainder, ok := strings.CutPrefix(filepath.ToSlash(filename), filepath.ToSlash(r.modulePath)+"/")
+	if !ok || remainder == "" || slices.Contains(strings.Split(remainder, "/"), "..") {
+		return "", false
+	}
+
+	return remainder, true
+}
+
+// hasNestedModule reports whether a directory between root and path holds its
+// own go.mod. Such a file belongs to another module: resolving it under root
+// would read a stale or unrelated copy instead of the compiled source.
+func hasNestedModule(root, path string) bool {
+	for dir := filepath.Dir(path); dir != root; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 // isWithin reports whether path is root or a file below it.
@@ -92,6 +116,10 @@ func discoverModule(start string) (root, modulePath string, ok bool) {
 		}
 
 		dir = workingDir
+	}
+
+	if !filepath.IsAbs(dir) {
+		return "", "", false
 	}
 
 	for {

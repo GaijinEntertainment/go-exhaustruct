@@ -24,6 +24,11 @@ func Test_ModuleResolver_Resolve(t *testing.T) {
 		0o600,
 	))
 
+	nested := filepath.Join(root, "sub")
+	require.NoError(t, os.MkdirAll(nested, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(nested, "go.mod"), []byte("module example.com/stale\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(nested, "types.go"), []byte("package sub\n"), 0o600))
+
 	resolver := astutil.NewModuleResolverAt(root, "example.com/repro")
 
 	tests := []struct {
@@ -86,6 +91,18 @@ func Test_ModuleResolver_Resolve(t *testing.T) {
 			wantPath:     "",
 			wantOK:       false,
 		},
+		{
+			name:         "nested module under the module path",
+			giveFilename: "example.com/repro/sub/types.go",
+			wantPath:     "",
+			wantOK:       false,
+		},
+		{
+			name:         "versioned dependency name",
+			giveFilename: "example.com/repro@v1.2.3/model/model.go",
+			wantPath:     "",
+			wantOK:       false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -120,4 +137,12 @@ func Test_NewModuleResolver(t *testing.T) {
 	require.True(t, ok)
 	assert.True(t, strings.HasSuffix(got, filepath.Join("internal", "astutil", "path-resolver.go")))
 	assert.FileExists(t, got)
+}
+
+func Test_ModuleResolver_Resolve_NilReceiver(t *testing.T) {
+	t.Parallel()
+
+	got, ok := (*astutil.ModuleResolver)(nil).Resolve("example.com/repro/model/model.go")
+	assert.False(t, ok)
+	assert.Empty(t, got)
 }

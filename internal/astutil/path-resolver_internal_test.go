@@ -61,3 +61,10 @@ func Test_discoverModule_UnreadableGoMod(t *testing.T) {
 	_, _, ok := discoverModule(inner)
 	assert.False(t, ok)
 }
+
+func Test_discoverModule_RelativeStart(t *testing.T) {
+	t.Parallel()
+
+	_, _, ok := discoverModule(".")
+	assert.False(t, ok)
+}
