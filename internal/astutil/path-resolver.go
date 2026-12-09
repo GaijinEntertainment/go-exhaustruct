@@ -1,6 +1,8 @@
 package astutil
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -102,6 +104,10 @@ func discoverModule(start string) (root, modulePath string, ok bool) {
 			}
 
 			return dir, path, true
+		}
+
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", "", false
 		}
 
 		parent := filepath.Dir(dir)

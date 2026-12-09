@@ -44,3 +44,20 @@ func Test_discoverModule_NoModuleDirective(t *testing.T) {
 	_, _, ok := discoverModule(root)
 	assert.False(t, ok)
 }
+
+func Test_discoverModule_UnreadableGoMod(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "go.mod"),
+		[]byte("module example.com/outer\n\ngo 1.26\n"),
+		0o600,
+	))
+
+	inner := filepath.Join(root, "inner")
+	require.NoError(t, os.MkdirAll(filepath.Join(inner, "go.mod"), 0o750))
+
+	_, _, ok := discoverModule(inner)
+	assert.False(t, ok)
+}

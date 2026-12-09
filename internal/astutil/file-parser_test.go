@@ -551,10 +551,17 @@ func TestFileParser_ProcessFilename_ReadableFileSkipsResolver(t *testing.T) {
 	fp := astutil.NewFileParser(astutil.WithPathResolver(resolver))
 	fset := token.NewFileSet()
 
-	file, err := parser.ParseFile(fset, filepath.Join("testdata", "sample.go"), nil, parser.ParseComments)
-	require.NoError(t, err)
+	var parsed bool
 
-	fp.ProcessFiles(fset, file)
+	fp.OnFileParsed(func(_ *token.FileSet, _ *ast.File) []analysis.Diagnostic {
+		parsed = true
+
+		return nil
+	})
+
+	fp.ProcessFilename(fset, filepath.Join("testdata", "sample.go"))
+
+	assert.True(t, parsed)
 	assert.Zero(t, resolver.calls)
 }
 
@@ -569,4 +576,19 @@ func TestFileParser_ProcessFilename_ResolverDeclines(t *testing.T) {
 
 	_, misses, _ := fp.Stats()
 	assert.Equal(t, uint64(1), misses)
+}
+
+func TestFileParser_ProcessFilename_ResolvedFileMissing(t *testing.T) {
+	t.Parallel()
+
+	resolver := &stubResolver{path: filepath.Join(t.TempDir(), "gone.go"), ok: true}
+	fp := astutil.NewFileParser(astutil.WithPathResolver(resolver))
+	fset := token.NewFileSet()
+
+	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/gone.go"))
+	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/gone.go"))
+
+	_, misses, _ := fp.Stats()
+	assert.Equal(t, uint64(1), misses)
+	assert.Equal(t, 1, resolver.calls)
 }
