@@ -33,7 +33,7 @@ func TestTrimpathExportData(t *testing.T) {
 
 	build.Dir = repositoryRoot(t)
 
-	build.Env = append(os.Environ(), "GOPROXY=off")
+	build.Env = commandEnv()
 
 	buildOutput, err := build.CombinedOutput()
 	require.NoError(t, err, string(buildOutput))
@@ -45,6 +45,9 @@ func TestTrimpathExportData(t *testing.T) {
 //exhaustruct:optional
 type Filter struct{ Name string }
 
+//exhaustruct:ignore
+type Ignored struct{ Name string }
+
 type Unmarked struct{ Name string }
 `)
 	writeFixture(t, filepath.Join(module, "consumer", "consumer.go"), `package consumer
@@ -53,18 +56,20 @@ import "example.com/repro/model"
 
 var First = model.Filter{}
 var Second = model.Unmarked{}
+var Third = model.Ignored{}
 `)
 
 	vet := toolCommand(t, goCommand, "vet", "-vettool="+tool, "./consumer/")
 
 	vet.Dir = module
 
-	vet.Env = append(os.Environ(), "GOFLAGS=-trimpath", "GOPROXY=off")
+	vet.Env = append(commandEnv(), "GOFLAGS=-trimpath")
 
 	output, err := vet.CombinedOutput()
 	require.Error(t, err, "the unmarked literal must still be reported")
 
 	assert.NotContains(t, string(output), "Filter is missing field Name")
+	assert.NotContains(t, string(output), "Ignored is missing field Name")
 	assert.Contains(t, string(output), "Unmarked is missing field Name")
 }
 
@@ -75,13 +80,21 @@ func toolCommand(t *testing.T, name string, args ...string) *exec.Cmd {
 	return exec.CommandContext(t.Context(), name, args...) //nolint:gosec // the go command comes from PATH
 }
 
+// repositoryRoot returns this module's root. The test binary runs with the
+// package directory as its working directory, which -trimpath does not change;
+// runtime.Caller would hand back a module-relative path under -trimpath.
 func repositoryRoot(t *testing.T) string {
 	t.Helper()
 
-	_, file, _, ok := runtime.Caller(0)
-	require.True(t, ok)
+	root, err := filepath.Abs("..")
+	require.NoError(t, err)
 
-	return filepath.Dir(filepath.Dir(file))
+	return root
+}
+
+// commandEnv pins the go command to this module and keeps it offline.
+func commandEnv() []string {
+	return append(os.Environ(), "GOPROXY=off", "GOWORK=off", "GO111MODULE=on")
 }
 
 func executableSuffix() string {

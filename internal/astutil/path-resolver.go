@@ -42,12 +42,13 @@ func NewModuleResolver() *ModuleResolver {
 // NewModuleResolverAt returns a resolver that maps modulePath-relative names
 // to files under root.
 func NewModuleResolverAt(root, modulePath string) *ModuleResolver {
-	return &ModuleResolver{root: root, modulePath: modulePath}
+	return &ModuleResolver{root: filepath.Clean(root), modulePath: modulePath}
 }
 
 // Resolve returns the file a module-relative filename names. The filename must
 // sit under the module path at an element boundary, the result must stay inside
-// the module root, and only an existing regular file is accepted.
+// the module root, it must not cross into a nested module, and only an existing
+// regular file is accepted.
 func (r *ModuleResolver) Resolve(filename string) (string, bool) {
 	remainder, ok := r.relativePath(filename)
 	if !ok {
@@ -75,7 +76,7 @@ func (r *ModuleResolver) relativePath(filename string) (string, bool) {
 	}
 
 	remainder, ok := strings.CutPrefix(filepath.ToSlash(filename), filepath.ToSlash(r.modulePath)+"/")
-	if !ok || remainder == "" || slices.Contains(strings.Split(remainder, "/"), "..") {
+	if !ok || remainder == "" || remainder == "." || slices.Contains(strings.Split(remainder, "/"), "..") {
 		return "", false
 	}
 
@@ -87,8 +88,13 @@ func (r *ModuleResolver) relativePath(filename string) (string, bool) {
 // would read a stale or unrelated copy instead of the compiled source.
 func hasNestedModule(root, path string) bool {
 	for dir := filepath.Dir(path); dir != root; dir = filepath.Dir(dir) {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+		info, err := os.Stat(filepath.Join(dir, "go.mod"))
+		if err == nil && !info.IsDir() {
 			return true
+		}
+
+		if dir == filepath.Dir(dir) {
+			return false
 		}
 	}
 

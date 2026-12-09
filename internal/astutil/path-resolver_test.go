@@ -29,6 +29,17 @@ func Test_ModuleResolver_Resolve(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(nested, "go.mod"), []byte("module example.com/stale\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(nested, "types.go"), []byte("package sub\n"), 0o600))
 
+	// A directory named go.mod is not a module boundary: the go command treats
+	// the package as part of this module.
+	notAModule := filepath.Join(root, "notamodule")
+	require.NoError(t, os.MkdirAll(filepath.Join(notAModule, "go.mod"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(notAModule, "types.go"), []byte("package notamodule\n"), 0o600))
+
+	deep := filepath.Join(root, "a", "b")
+	require.NoError(t, os.MkdirAll(filepath.Join(deep, "c"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(deep, "go.mod"), []byte("module example.com/deep\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(deep, "c", "f.go"), []byte("package c\n"), 0o600))
+
 	resolver := astutil.NewModuleResolverAt(root, "example.com/repro")
 
 	tests := []struct {
@@ -98,6 +109,18 @@ func Test_ModuleResolver_Resolve(t *testing.T) {
 			wantOK:       false,
 		},
 		{
+			name:         "nested module deeper than one level",
+			giveFilename: "example.com/repro/a/b/c/f.go",
+			wantPath:     "",
+			wantOK:       false,
+		},
+		{
+			name:         "go.mod directory is not a boundary",
+			giveFilename: "example.com/repro/notamodule/types.go",
+			wantPath:     filepath.Join(notAModule, "types.go"),
+			wantOK:       true,
+		},
+		{
 			name:         "versioned dependency name",
 			giveFilename: "example.com/repro@v1.2.3/model/model.go",
 			wantPath:     "",
@@ -143,6 +166,30 @@ func Test_ModuleResolver_Resolve_NilReceiver(t *testing.T) {
 	t.Parallel()
 
 	got, ok := (*astutil.ModuleResolver)(nil).Resolve("example.com/repro/model/model.go")
+	assert.False(t, ok)
+	assert.Empty(t, got)
+}
+
+func Test_ModuleResolver_Resolve_NonCleanRoot(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/repro\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "model.go"), []byte("package model\n"), 0o600))
+
+	resolver := astutil.NewModuleResolverAt(root+string(filepath.Separator), "example.com/repro")
+
+	got, ok := resolver.Resolve("example.com/repro/model.go")
+	require.True(t, ok)
+	assert.Equal(t, filepath.Join(root, "model.go"), got)
+}
+
+func Test_ModuleResolver_Resolve_DotRemainder(t *testing.T) {
+	t.Parallel()
+
+	resolver := astutil.NewModuleResolverAt(t.TempDir(), "example.com/repro")
+
+	got, ok := resolver.Resolve("example.com/repro/.")
 	assert.False(t, ok)
 	assert.Empty(t, got)
 }
