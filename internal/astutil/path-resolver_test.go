@@ -3,6 +3,7 @@ package astutil_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -104,4 +105,16 @@ func Test_ModuleResolver_Resolve_EmptyModulePath(t *testing.T) {
 	got, ok := astutil.NewModuleResolverAt(t.TempDir(), "").Resolve("model/model.go")
 	assert.False(t, ok)
 	assert.Empty(t, got)
+}
+
+func Test_NewModuleResolver(t *testing.T) {
+	t.Parallel()
+
+	resolver := astutil.NewModuleResolver()
+	require.NotNil(t, resolver)
+
+	got, ok := resolver.Resolve("dev.gaijin.team/go/exhaustruct/v5/internal/astutil/path-resolver.go")
+	require.True(t, ok)
+	assert.True(t, strings.HasSuffix(got, filepath.Join("internal", "astutil", "path-resolver.go")))
+	assert.FileExists(t, got)
 }

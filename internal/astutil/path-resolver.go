@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"golang.org/x/mod/modfile"
 )
 
 // PathResolver maps a filename the compiler recorded to a file that can be
@@ -19,6 +21,20 @@ type PathResolver interface {
 type ModuleResolver struct {
 	root       string
 	modulePath string
+}
+
+// NewModuleResolver returns a resolver for the module above the working
+// directory. Without a go.mod it resolves nothing, which leaves every recorded
+// name exactly as unreadable as it is without a resolver. The returned
+// resolver is never nil: a nil pointer stored in PathResolver would pass an
+// interface nil check and panic when resolved.
+func NewModuleResolver() *ModuleResolver {
+	root, modulePath, ok := discoverModule("")
+	if !ok {
+		return NewModuleResolverAt("", "")
+	}
+
+	return NewModuleResolverAt(root, modulePath)
 }
 
 // NewModuleResolverAt returns a resolver that maps modulePath-relative names
@@ -61,4 +77,38 @@ func isWithin(root, path string) bool {
 	}
 
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// discoverModule walks up from start, or from the working directory when start
+// is empty, to the first go.mod and returns its directory and module path.
+func discoverModule(start string) (root, modulePath string, ok bool) {
+	dir := start
+	if dir == "" {
+		workingDir, err := os.Getwd()
+		if err != nil {
+			return "", "", false
+		}
+
+		dir = workingDir
+	}
+
+	for {
+		//nolint:gosec // walking up from the working directory, not user input
+		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		if err == nil {
+			path := modfile.ModulePath(data)
+			if path == "" {
+				return "", "", false
+			}
+
+			return dir, path, true
+		}
+
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", "", false
+		}
+
+		dir = parent
+	}
 }
