@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -653,4 +654,26 @@ func Test_Scanner_TwoDirectivesOnOneLine(t *testing.T) {
 			assert.Equal(t, tt.want, scanner.Lookup(fset, fset.PositionFor(target, false)))
 		})
 	}
+}
+
+func Test_Scanner_Lookup_TrimmedFilename(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "model"), 0o750))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "model", "model.go"),
+		[]byte("package model\n\n//exhaustruct:optional\ntype Filter struct{ Name string }\n"),
+		0o600,
+	))
+
+	fp := astutil.NewFileParser(astutil.WithPathResolver(astutil.NewModuleResolverAt(root, "example.com/repro")))
+	scanner := directive.NewScanner(fp)
+
+	got := scanner.Lookup(token.NewFileSet(), token.Position{
+		Filename: "example.com/repro/model/model.go",
+		Line:     4,
+	})
+
+	assert.Equal(t, directive.Directives{directive.Optional}, got)
 }
