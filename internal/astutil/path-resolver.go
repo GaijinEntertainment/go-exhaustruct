@@ -42,7 +42,11 @@ func NewModuleResolver() *ModuleResolver {
 // NewModuleResolverAt returns a resolver that maps modulePath-relative names
 // to files under root.
 func NewModuleResolverAt(root, modulePath string) *ModuleResolver {
-	return &ModuleResolver{root: filepath.Clean(root), modulePath: modulePath}
+	if root != "" {
+		root = filepath.Clean(root)
+	}
+
+	return &ModuleResolver{root: root, modulePath: modulePath}
 }
 
 // Resolve returns the file a module-relative filename names. The filename must
