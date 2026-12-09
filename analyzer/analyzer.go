@@ -90,7 +90,7 @@ func newProcessor(config *Config) (*structure.Processor, error) {
 		return nil, e.NewFrom("compile allow-empty patterns", err, fields.F("flag", "allow-empty-rx"))
 	}
 
-	fp := astutil.NewFileParser()
+	fp := astutil.NewFileParser(astutil.WithPathResolver(astutil.NewModuleResolver()))
 
 	return structure.NewProcessor(
 		directive.NewScanner(fp),
