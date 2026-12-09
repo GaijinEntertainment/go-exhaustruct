@@ -28,6 +28,7 @@ type FileParser struct {
 	parsed     map[string]bool
 	callbacks  []ParseCallback //exhaustruct:optional
 	parseFlags parser.Mode     //exhaustruct:optional
+	resolver   PathResolver    //exhaustruct:optional
 	hits       atomic.Uint64   //exhaustruct:optional
 	misses     atomic.Uint64   //exhaustruct:optional
 }
@@ -38,6 +39,12 @@ type Option func(*FileParser)
 // Default: parser.ParseComments | parser.SkipObjectResolution.
 func WithParseFlags(flags parser.Mode) Option {
 	return func(p *FileParser) { p.parseFlags = flags }
+}
+
+// WithPathResolver lets the parser read a filename the compiler recorded but
+// that is not a path on disk, such as a module-relative name under -trimpath.
+func WithPathResolver(resolver PathResolver) Option {
+	return func(p *FileParser) { p.resolver = resolver }
 }
 
 const parsedCachePrealloc = 64
@@ -225,16 +232,44 @@ func hasPathPrefix(path, prefix string) bool {
 }
 
 func (p *FileParser) parse(fset *token.FileSet, filename string) (*ast.File, error) {
-	//nolint:gosec // filename is derived from source code, not user input
-	content, err := os.ReadFile(filename)
+	content, err := p.read(filename)
 	if err != nil {
-		return nil, e.NewFrom("read file", err, fields.F("filename", filename))
+		return nil, err
 	}
 
 	file, err := parser.ParseFile(fset, filename, content, p.parseFlags)
 	if err != nil {
-		return nil, e.NewFrom("parse file", err, fields.F("filename", filename))
+		return nil, e.NewFrom("parse file", err, fields.F("filename", filename)) //nolint:wrapcheck
 	}
 
 	return file, nil
+}
+
+// read returns the contents of filename. A recorded filename is not always a
+// path on disk: -trimpath stores module-relative names. Only after the direct
+// read fails does the resolver get a chance, and the recorded name stays the
+// key everywhere else.
+func (p *FileParser) read(filename string) ([]byte, error) {
+	//nolint:gosec // filename is derived from source code, not user input
+	content, err := os.ReadFile(filename)
+	if err == nil {
+		return content, nil
+	}
+
+	if p.resolver == nil {
+		return nil, e.NewFrom("read file", err, fields.F("filename", filename)) //nolint:wrapcheck
+	}
+
+	resolved, ok := p.resolver.Resolve(filename)
+	if !ok {
+		return nil, e.NewFrom("read file", err, fields.F("filename", filename)) //nolint:wrapcheck
+	}
+
+	//nolint:gosec // resolved is derived from source code, not user input
+	content, err = os.ReadFile(resolved)
+	if err != nil {
+		return nil, e.NewFrom("read file", err, fields.F("filename", resolved)) //nolint:wrapcheck
+	}
+
+	return content, nil
 }

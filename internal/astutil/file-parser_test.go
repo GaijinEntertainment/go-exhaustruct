@@ -5,6 +5,7 @@ import (
 	"go/build"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -498,4 +499,118 @@ var V int
 
 	assert.Equal(t, physical.Filename, astutil.PhysicalFilename(fset, pos))
 	assert.Equal(t, physical.Line, astutil.PhysicalLine(fset, pos))
+}
+
+// stubResolver stands in for a module resolver, counting the lookups that
+// reach it so a readable file can prove it skipped resolution entirely.
+type stubResolver struct { //exhaustruct:optional
+	calls int
+	path  string
+	ok    bool
+}
+
+func (r *stubResolver) Resolve(string) (string, bool) {
+	r.calls++
+
+	return r.path, r.ok
+}
+
+func TestFileParser_ProcessFilename_Resolved(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "model"), 0o750))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "model", "model.go"),
+		[]byte("package model\n\n//exhaustruct:optional\ntype Filter struct{ Name string }\n"),
+		0o600,
+	))
+
+	fp := astutil.NewFileParser(astutil.WithPathResolver(astutil.NewModuleResolverAt(root, "example.com/repro")))
+	fset := token.NewFileSet()
+
+	var parsed *ast.File
+
+	fp.OnFileParsed(func(_ *token.FileSet, file *ast.File) []analysis.Diagnostic {
+		parsed = file
+
+		return nil
+	})
+
+	fp.ProcessFilename(fset, "example.com/repro/model/model.go")
+
+	require.NotNil(t, parsed)
+	assert.Equal(t, "example.com/repro/model/model.go", astutil.PhysicalFilename(fset, parsed.Pos()))
+	assert.Equal(t, "model", parsed.Name.Name)
+}
+
+func TestFileParser_ProcessFilename_ReadableFileSkipsResolver(t *testing.T) {
+	t.Parallel()
+
+	resolver := &stubResolver{ok: true}
+	fp := astutil.NewFileParser(astutil.WithPathResolver(resolver))
+	fset := token.NewFileSet()
+
+	var parsed bool
+
+	fp.OnFileParsed(func(_ *token.FileSet, _ *ast.File) []analysis.Diagnostic {
+		parsed = true
+
+		return nil
+	})
+
+	fp.ProcessFilename(fset, filepath.Join("testdata", "sample.go"))
+
+	assert.True(t, parsed)
+	assert.Zero(t, resolver.calls)
+}
+
+func TestFileParser_ProcessFilename_ResolverDeclines(t *testing.T) {
+	t.Parallel()
+
+	resolver := &stubResolver{}
+	fp := astutil.NewFileParser(astutil.WithPathResolver(resolver))
+	fset := token.NewFileSet()
+
+	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/model/model.go"))
+	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/model/model.go"))
+
+	_, misses, _ := fp.Stats()
+	assert.Equal(t, uint64(1), misses)
+	assert.Equal(t, 1, resolver.calls)
+}
+
+func TestFileParser_ProcessFilename_ResolvedFileMissing(t *testing.T) {
+	t.Parallel()
+
+	resolver := &stubResolver{path: filepath.Join(t.TempDir(), "gone.go"), ok: true}
+	fp := astutil.NewFileParser(astutil.WithPathResolver(resolver))
+	fset := token.NewFileSet()
+
+	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/gone.go"))
+	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/gone.go"))
+
+	_, misses, _ := fp.Stats()
+	assert.Equal(t, uint64(1), misses)
+	assert.Equal(t, 1, resolver.calls)
+}
+
+func TestFileParser_ProcessFilename_ResolvedSyntaxError(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "broken.go"),
+		[]byte("package model\n\ntype Filter struct {\n"),
+		0o600,
+	))
+
+	fp := astutil.NewFileParser(astutil.WithPathResolver(astutil.NewModuleResolverAt(root, "example.com/repro")))
+	fset := token.NewFileSet()
+
+	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/broken.go"))
+	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/broken.go"))
+
+	_, misses, _ := fp.Stats()
+	assert.Equal(t, uint64(1), misses)
 }

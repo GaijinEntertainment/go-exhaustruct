@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -651,6 +652,78 @@ func Test_Scanner_TwoDirectivesOnOneLine(t *testing.T) {
 
 			require.NotEqual(t, token.NoPos, target)
 			assert.Equal(t, tt.want, scanner.Lookup(fset, fset.PositionFor(target, false)))
+		})
+	}
+}
+
+func Test_Scanner_Lookup_TrimmedFilename(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "model"), 0o750))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "model", "model.go"),
+		[]byte("package model\n\n//exhaustruct:optional\ntype Filter struct{ Name string }\n"),
+		0o600,
+	))
+
+	fp := astutil.NewFileParser(astutil.WithPathResolver(astutil.NewModuleResolverAt(root, "example.com/repro")))
+	scanner := directive.NewScanner(fp)
+
+	got := scanner.Lookup(token.NewFileSet(), token.Position{
+		Filename: "example.com/repro/model/model.go",
+		Line:     4,
+	})
+
+	assert.Equal(t, directive.Directives{directive.Optional}, got)
+}
+
+func Test_Scanner_Lookup_TrimmedFilename_DirectiveKinds(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "types.go"),
+		[]byte(`package model
+
+//exhaustruct:ignore
+type Ignored struct{ Name string }
+
+//exhaustruct:enforce
+type Enforced struct{ Name string }
+
+type Fields struct {
+	Name string //exhaustruct:optional
+	Age  int    //exhaustruct:enforce
+}
+`),
+		0o600,
+	))
+
+	fp := astutil.NewFileParser(astutil.WithPathResolver(astutil.NewModuleResolverAt(root, "example.com/repro")))
+	scanner := directive.NewScanner(fp)
+	fset := token.NewFileSet()
+
+	tests := []struct {
+		name string
+		line int
+		want directive.Directives
+	}{
+		{"ignore on a type", 4, directive.Directives{directive.Ignore}},
+		{"enforce on a type", 7, directive.Directives{directive.Enforce}},
+		{"optional on a field", 10, directive.Directives{directive.Optional}},
+		{"enforce on a field", 11, directive.Directives{directive.Enforce}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := scanner.Lookup(fset, token.Position{
+				Filename: "example.com/repro/types.go",
+				Line:     tt.line,
+			})
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
