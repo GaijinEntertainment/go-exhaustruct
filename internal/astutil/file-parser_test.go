@@ -568,7 +568,8 @@ func TestFileParser_ProcessFilename_ReadableFileSkipsResolver(t *testing.T) {
 func TestFileParser_ProcessFilename_ResolverDeclines(t *testing.T) {
 	t.Parallel()
 
-	fp := astutil.NewFileParser(astutil.WithPathResolver(&stubResolver{}))
+	resolver := &stubResolver{}
+	fp := astutil.NewFileParser(astutil.WithPathResolver(resolver))
 	fset := token.NewFileSet()
 
 	assert.Empty(t, fp.ProcessFilename(fset, "example.com/repro/model/model.go"))
@@ -576,6 +577,7 @@ func TestFileParser_ProcessFilename_ResolverDeclines(t *testing.T) {
 
 	_, misses, _ := fp.Stats()
 	assert.Equal(t, uint64(1), misses)
+	assert.Equal(t, 1, resolver.calls)
 }
 
 func TestFileParser_ProcessFilename_ResolvedFileMissing(t *testing.T) {

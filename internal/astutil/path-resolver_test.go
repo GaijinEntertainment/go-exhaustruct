@@ -107,6 +107,9 @@ func Test_ModuleResolver_Resolve_EmptyModulePath(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+// Test_NewModuleResolver exercises the real upward walk: go test runs with the
+// package directory as the working directory, and the recorded name is this
+// module's path. A fork that renames the module must update both.
 func Test_NewModuleResolver(t *testing.T) {
 	t.Parallel()
 
