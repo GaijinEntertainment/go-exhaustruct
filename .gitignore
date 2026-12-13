@@ -1,6 +1,6 @@
 .idea
 vendor
 *.exe
-exhaustruct
+/exhaustruct
 .claude/settings.local.json
 .claude/worktrees/
