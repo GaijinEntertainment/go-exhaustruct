@@ -144,7 +144,7 @@ func (p *Patterns) String() string {
 // Set validates and appends a pattern (flag.Value interface).
 func (p *Patterns) Set(value string) error {
 	if _, err := pattern.NewList(value); err != nil {
-		return err //nolint:wrapcheck
+		return err
 	}
 
 	*p = append(*p, value)
