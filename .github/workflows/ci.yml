@@ -26,7 +26,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           # pinned so a golangci-lint release cannot turn CI red on its own
-          version: v2.13.1
+          version: v2.14.0
           only-new-issues: true
           args: --timeout 5m
 
