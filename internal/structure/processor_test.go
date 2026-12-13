@@ -1031,14 +1031,10 @@ func Test_Processor_ResolveStruct_Concurrent(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	wg.Add(callers)
-
 	for i := range callers {
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			resolved[i] = proc.ResolveStruct(fset, typeName, strct, pos, pkg)
-		}()
+		})
 	}
 
 	awaitGroup(t, &wg, "every caller of the type returning")
