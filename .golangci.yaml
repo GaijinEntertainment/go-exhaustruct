@@ -234,6 +234,11 @@ linters:
     testifylint:
       disable:
         - require-error
+    wrapcheck:
+      ignore-package-globs:
+        # own packages and golib/e return errors that already carry context
+        - dev.gaijin.team/go/exhaustruct/v5/*
+        - dev.gaijin.team/go/golib/*
     wsl_v5:
       default: all
       branch-max-lines: 4
