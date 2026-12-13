@@ -20,8 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: stable
-          check-latest: true
+          go-version: "1.27.5"
       - name: "Lint"
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -37,8 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: stable
-          check-latest: true
+          go-version: "1.27.5"
       # golangci-lint carries a released exhaustruct, so linting alone never
       # exercises the working tree. Build the analyzer from this checkout and
       # run it over the checkout itself.
@@ -65,7 +63,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go-version: [ oldstable, stable ]
+        # The newest Go release, and the floor: the go directive of go.mod.
+        # setup-go keeps the toolchain from switching, so a directive raised
+        # past the floor fails its first go command.
+        go-version: [ "1.26.0", "1.27.5" ]
         os: [ "ubuntu-latest", "windows-latest", "macos-latest" ]
     runs-on: ${{ matrix.os }}
     steps:
@@ -73,7 +74,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go-version }}
-          check-latest: true
       # The analyzer shares one processor across concurrently analysed
       # packages, so the suite runs under the race detector.
       - name: "Run tests"
