@@ -52,7 +52,7 @@ func NewScanner(parser *astutil.FileParser) *Scanner {
 func (s *Scanner) onFileParsed(fset *token.FileSet, file *ast.File) []analysis.Diagnostic {
 	filename := astutil.PhysicalFilename(fset, file.Pos())
 
-	fd, diags := s.parseFileDirectives(fset, file)
+	fd, diags := parseFileDirectives(fset, file)
 
 	s.cache.Set(filename, fd)
 	s.diags.Set(filename, offsetDiagnostics(fset, diags))
@@ -164,7 +164,7 @@ type fileDirectives map[int]Directives
 // parseFileDirectives parses an AST file and extracts all exhaustruct directives.
 // Returns diagnostics in case file parsing errors, directive parsing errors, or
 // conflicting directives for the same target line.
-func (*Scanner) parseFileDirectives(fset *token.FileSet, file *ast.File) (fileDirectives, []analysis.Diagnostic) {
+func parseFileDirectives(fset *token.FileSet, file *ast.File) (fileDirectives, []analysis.Diagnostic) {
 	directives, diagnostics := parseCommentDirectives(fset, file.Comments)
 
 	if len(directives) == 0 {
