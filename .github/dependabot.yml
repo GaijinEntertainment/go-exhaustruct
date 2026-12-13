@@ -1,17 +1,22 @@
 version: 2
+
 updates:
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "daily"
-      time: "00:00"
-      timezone: "Etc/UTC"
-    rebase-strategy: 'auto'
-    
-  - package-ecosystem: "gomod"
+  - package-ecosystem: gomod
     directory: /
     schedule:
-      interval: "daily"
-      time: "00:00"
-      timezone: "Etc/UTC"
-    rebase-strategy: 'auto'
+      interval: weekly
+    groups:
+      go-deps:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types:
+          - minor
+          - patch
