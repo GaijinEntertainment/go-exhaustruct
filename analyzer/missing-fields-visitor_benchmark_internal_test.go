@@ -2,7 +2,6 @@ package analyzer
 
 import (
 	"fmt"
-	"go/token"
 	"strings"
 	"testing"
 )
@@ -19,12 +18,11 @@ const benchDiamondLayers = 20
 func BenchmarkCoreStruct_LayeredDiamonds(b *testing.B) {
 	pkg := checkSource(b, layeredDiamonds(benchDiamondLayers))
 	tp := typeParamOf(b, pkg, "fDiamond")
-	fset := token.NewFileSet()
 
 	b.ReportAllocs()
 
 	for b.Loop() {
-		benchCore = coreStruct(fset, nil, tp)
+		benchCore = coreStruct(nil, tp)
 	}
 }
 

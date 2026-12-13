@@ -58,13 +58,11 @@ func TestAnalyzerDependencyDirectives(t *testing.T) {
 	a, err := analyzer.NewAnalyzerWithConfig(analyzer.Config{})
 	require.NoError(t, err)
 
-	// The consumer runs first and alone, so its lookup is what parses the
-	// dependency's file. Nothing about the malformed directive is reported
-	// here, and the order is the test's rather than the scheduler's.
+	// The consumer reads the dependency's directives without reporting
+	// anything about the malformed one.
 	analysistest.Run(t, testdataPath, a, "testdata/config/dep_directives/user")
 
-	// The owner is analysed after that parse, against a FileSet of its own, and
-	// reports its own directive at its own position.
+	// The owner reports its own directive at its own position.
 	analysistest.Run(t, testdataPath, a, "testdata/config/dep_directives/dep")
 }
 

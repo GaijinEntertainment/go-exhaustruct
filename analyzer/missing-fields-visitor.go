@@ -18,20 +18,23 @@ import (
 
 // missingFieldsVisitor checks struct literals for missing field initializations.
 type missingFieldsVisitor struct {
-	pass      *analysis.Pass
-	config    *Config
-	processor *structure.Processor
+	pass       *analysis.Pass
+	config     *Config
+	processor  *structure.Processor
+	directives *directive.Index
 }
 
 func newMissingFieldsVisitor(
 	pass *analysis.Pass,
 	config *Config,
 	processor *structure.Processor,
+	directives *directive.Index,
 ) *missingFieldsVisitor {
 	return &missingFieldsVisitor{
-		pass:      pass,
-		config:    config,
-		processor: processor,
+		pass:       pass,
+		config:     config,
+		processor:  processor,
+		directives: directives,
 	}
 }
 
@@ -119,7 +122,7 @@ func (lv literalVisitor) resolveLiteral() (lit literal, ok bool) {
 		return lit, false
 	}
 
-	s := lv.processor.ResolveStruct(lv.pass.Fset, typeName, strct, pos, lv.pass.Pkg)
+	s := lv.processor.ResolveStruct(lv.directives, typeName, strct, pos, lv.pass.Pkg)
 	if s == nil {
 		return lit, false
 	}
@@ -155,7 +158,7 @@ func (lv literalVisitor) useSiteDirectives() directive.Directives {
 			break
 		}
 
-		found := lv.processor.Directives().LookupPos(lv.pass.Fset, node.Pos())
+		found := lv.directives.At(node.Pos())
 
 		for _, d := range found {
 			if !dirs.Contains(d) {
@@ -224,7 +227,7 @@ func (lv literalVisitor) resolveLiteralType() (name *types.TypeName, strct *type
 		// A literal of a type parameter is written against its constraint's
 		// core type, which the type checker has already validated the keys
 		// against.
-		if strct = coreStruct(lv.pass.Fset, lv.processor.Directives(), t); strct == nil {
+		if strct = coreStruct(lv.directives, t); strct == nil {
 			return nil, nil, token.NoPos
 		}
 
@@ -269,9 +272,8 @@ func typeNameOf(typ types.Type) *types.TypeName {
 // coreStruct returns the struct type every term of a type parameter's
 // constraint shares, or nil when the constraint has no such core type and a
 // composite literal of the parameter is therefore not possible.
-func coreStruct(fset *token.FileSet, directives *directive.Scanner, tp *types.TypeParam) *types.Struct {
+func coreStruct(directives *directive.Index, tp *types.TypeParam) *types.Struct {
 	r := coreResolver{
-		fset:       fset,
 		directives: directives,
 		walking:    map[*types.Interface]bool{},
 		done:       map[*types.Interface]coreResult{},
@@ -292,11 +294,10 @@ func coreStruct(fset *token.FileSet, directives *directive.Scanner, tp *types.Ty
 // hold a result the walking guard truncated. That guard is there so a type
 // built outside the type checker cannot recurse without end.
 type coreResolver struct {
-	fset *token.FileSet
 	// directives reads what a term's fields are annotated with, which is what
-	// tells two declarations of one shape apart. Nil where no scanner is at
-	// hand, and two such declarations then answer as one core.
-	directives *directive.Scanner
+	// tells two declarations of one shape apart. Nil where no index is at hand,
+	// and two such declarations then answer as one core.
+	directives *directive.Index
 	walking    map[*types.Interface]bool
 	done       map[*types.Interface]coreResult
 }
@@ -392,11 +393,10 @@ func (r coreResolver) sameCore(a, b *types.Struct) bool {
 	return true
 }
 
-// fieldOptionality reads what one field of a term is annotated with, at the
-// position it is declared at, through the projection the field metadata itself
-// is built from.
+// fieldOptionality reads what one field of a term is annotated with, through
+// the projection the field metadata itself is built from.
 func (r coreResolver) fieldOptionality(f *types.Var) directive.Optionality {
-	return r.directives.LookupPos(r.fset, f.Pos()).Optionality()
+	return r.directives.Field(f).Optionality()
 }
 
 // termCore resolves one term of a constraint to the struct it stands for: the

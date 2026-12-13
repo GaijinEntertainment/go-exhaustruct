@@ -13,23 +13,23 @@ import (
 	"golang.org/x/tools/go/ast/inspector"
 
 	"dev.gaijin.team/go/exhaustruct/v5/internal/astutil"
-	"dev.gaijin.team/go/exhaustruct/v5/internal/structure"
+	"dev.gaijin.team/go/exhaustruct/v5/internal/directive"
 )
 
 // tagMigrationVisitor scans struct definitions for deprecated exhaustruct tags
 // and emits migration diagnostics with suggested fixes.
 type tagMigrationVisitor struct {
-	pass      *analysis.Pass
-	processor *structure.Processor
+	pass       *analysis.Pass
+	directives *directive.Index
 	// sources caches the file bytes placement is read from.
 	sources map[string][]byte
 }
 
-func newTagMigrationVisitor(pass *analysis.Pass, processor *structure.Processor) *tagMigrationVisitor {
+func newTagMigrationVisitor(pass *analysis.Pass, directives *directive.Index) *tagMigrationVisitor {
 	return &tagMigrationVisitor{
-		pass:      pass,
-		processor: processor,
-		sources:   map[string][]byte{},
+		pass:       pass,
+		directives: directives,
+		sources:    map[string][]byte{},
 	}
 }
 
@@ -255,15 +255,15 @@ func (v *tagMigrationVisitor) nameAnchors(before token.Pos, field *ast.Field) []
 
 // anchorAt reads the anchor for the name at pos, which prev is the code before.
 //
-// The scanner resolves a directive to the line it targets, which is the answer
-// the checker itself acts on. Asking it, rather than the comments around the
-// name, keeps the two from disagreeing about whose directive a comment is. Only
-// optional and enforce answer optionality; an ignore reaching the line belongs
-// to the statement or the type around it, and field metadata reads neither of
-// those from it.
+// The directive index resolves a directive to the line it targets, which is
+// the answer the checker itself acts on. Asking it, rather than the comments
+// around the name, keeps the two from disagreeing about whose directive a
+// comment is. Only optional and enforce answer optionality; an ignore reaching
+// the line belongs to the statement or the type around it, and field metadata
+// reads neither of those from it.
 func (v *tagMigrationVisitor) anchorAt(prev, pos token.Pos) nameAnchor {
 	fset := v.pass.Fset
-	o := v.processor.Directives().LookupPos(fset, pos).Optionality()
+	o := v.directives.At(pos).Optionality()
 	anchor, sharesLine := v.aboveLineDirective(pos)
 
 	return nameAnchor{

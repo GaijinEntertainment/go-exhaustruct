@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"dev.gaijin.team/go/exhaustruct/v5/internal/astutil"
-	"dev.gaijin.team/go/exhaustruct/v5/internal/directive"
 	"dev.gaijin.team/go/exhaustruct/v5/internal/structure"
 )
 
@@ -120,10 +118,9 @@ func benchFixture(b *testing.B, depth, width int) (*structure.Struct, *ast.Compo
 			continue
 		}
 
-		fp := astutil.NewFileParser()
-		proc := structure.NewProcessor(directive.NewScanner(fp))
+		proc := structure.NewProcessor()
 
-		resolved := proc.ResolveStruct(fset, typeName, strct, pos, pkg)
+		resolved := proc.ResolveStruct(nil, typeName, strct, pos, pkg)
 		if resolved == nil {
 			b.Fatal("fixture did not resolve")
 		}
@@ -188,12 +185,11 @@ func BenchmarkResolveStruct_SharedEmbedding(b *testing.B) {
 				// and it allocates several times what the walk does.
 				b.StopTimer()
 
-				fp := astutil.NewFileParser()
-				proc := structure.NewProcessor(directive.NewScanner(fp))
+				proc := structure.NewProcessor()
 
 				b.StartTimer()
 
-				if proc.ResolveStruct(fset, top.Obj(), strct, pos, pkg) == nil {
+				if proc.ResolveStruct(nil, top.Obj(), strct, pos, pkg) == nil {
 					b.Fatal("fixture did not resolve")
 				}
 			}
