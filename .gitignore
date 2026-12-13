@@ -2,3 +2,5 @@
 vendor
 *.exe
 exhaustruct
+.claude/settings.local.json
+.claude/worktrees/
