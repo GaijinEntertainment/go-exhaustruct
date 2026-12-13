@@ -79,6 +79,7 @@ type trimpathDriver struct {
 func trimpathDrivers() []trimpathDriver {
 	return []trimpathDriver{
 		{name: "vet tool", args: vetArgs},
+		{name: "standalone", args: standaloneArgs},
 	}
 }
 
@@ -116,6 +117,45 @@ func TestAnalyzer_Trimpath(t *testing.T) {
 // vetArgs runs the tool under go vet, which hands it one package at a time.
 func vetArgs(tool string, flags []string) []string {
 	return append(append([]string{"go", "vet", "-vettool=" + tool}, flags...), "./consumer/")
+}
+
+// standaloneArgs runs the tool as a command of its own, which loads the
+// packages itself.
+func standaloneArgs(tool string, flags []string) []string {
+	return append(append([]string{tool}, flags...), "./consumer/")
+}
+
+// TestAnalyzer_TrimpathVetCache runs the vet tool where go vet takes the vetx
+// of a dependency from the build cache. Under -trimpath the cache key holds no
+// directory, so a checkout of the same module elsewhere writes the entry this
+// one reads, at the paths of that checkout, which is gone by then.
+func TestAnalyzer_TrimpathVetCache(t *testing.T) {
+	t.Parallel()
+
+	if testing.Short() {
+		t.Skip("builds the analyzer and runs the go command")
+	}
+
+	tool := buildTool(t)
+	cache := "GOCACHE=" + t.TempDir()
+
+	gone := mainModuleFixture(t)
+
+	gone.env = append(gone.env, cache)
+
+	writeFixture(t, filepath.Join(gone.dir, "warm", "warm.go"),
+		"package warm\n\nimport \"example.com/app/model\"\n\nvar _ = model.Unmarked{Name: \"\"}\n")
+
+	got, output := driverMessages(t, gone, []string{"go", "vet", "-vettool=" + tool, "./warm/"})
+	require.Empty(t, got, output)
+	require.NoError(t, os.RemoveAll(gone.dir))
+
+	fixture := mainModuleFixture(t)
+
+	fixture.env = append(fixture.env, cache)
+
+	got, output = driverMessages(t, fixture, vetArgs(tool, nil))
+	assert.ElementsMatch(t, wantImplicit(fixture), got, output)
 }
 
 func mainModuleFixture(t *testing.T) trimpathFixture {
