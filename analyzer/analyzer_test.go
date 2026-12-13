@@ -232,6 +232,20 @@ func typeCases() []typeCase {
 			testFixes:   false,
 		},
 		{
+			name:        "imported directives",
+			config:      analyzer.Config{},
+			testPackage: "testdata/types/imported",
+			testFixes:   false,
+		},
+		{
+			name: "imported directives in explicit mode",
+			config: analyzer.Config{
+				ExplicitMode: true,
+			},
+			testPackage: "testdata/types/imported_explicit",
+			testFixes:   false,
+		},
+		{
 			name:        "deprecated tags",
 			config:      analyzer.Config{},
 			testPackage: "testdata/types/tags",
