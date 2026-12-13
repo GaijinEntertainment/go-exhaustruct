@@ -1,0 +1,21 @@
+{
+  "extraKnownMarketplaces": {
+    "foundry": {
+      "source": {
+        "source": "github",
+        "repo": "GaijinEntertainment/cc-foundry"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "git-commit@foundry": true,
+    "skill-enforcer@foundry": true,
+    "the-blueprint@foundry": true,
+    "the-coder@foundry": true,
+    "the-workflow@foundry": true,
+    "golang@foundry": true,
+    "cli@foundry": true,
+    "open-source@foundry": true
+  },
+  "outputStyle": "the-coder:Software Engineer"
+}
