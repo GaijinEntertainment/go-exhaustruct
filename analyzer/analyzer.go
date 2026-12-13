@@ -9,7 +9,6 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
 
-	"dev.gaijin.team/go/exhaustruct/v5/internal/astutil"
 	"dev.gaijin.team/go/exhaustruct/v5/internal/directive"
 	"dev.gaijin.team/go/exhaustruct/v5/internal/pattern"
 	"dev.gaijin.team/go/exhaustruct/v5/internal/structure"
@@ -65,7 +64,7 @@ func newBaseAnalyzer(run func(*analysis.Pass) (any, error)) *analysis.Analyzer {
 		Name:     "exhaustruct",
 		Doc:      "Checks if all structure fields are initialized",
 		Run:      run,
-		Requires: []*analysis.Analyzer{inspect.Analyzer},
+		Requires: []*analysis.Analyzer{inspect.Analyzer, directive.Analyzer},
 	}
 }
 
@@ -90,10 +89,7 @@ func newProcessor(config *Config) (*structure.Processor, error) {
 		return nil, e.NewFrom("compile allow-empty patterns", err, fields.F("flag", "allow-empty-rx"))
 	}
 
-	fp := astutil.NewFileParser()
-
 	return structure.NewProcessor(
-		directive.NewScanner(fp),
 		structure.WithEnforce(enforce),
 		structure.WithIgnore(ignore),
 		structure.WithOptional(optional),
@@ -102,10 +98,12 @@ func newProcessor(config *Config) (*structure.Processor, error) {
 }
 
 func run(pass *analysis.Pass, config *Config, processor *structure.Processor) {
-	for _, diag := range processor.Directives().ProcessFiles(pass.Fset, pass.Files...) {
+	directives := pass.ResultOf[directive.Analyzer].(*directive.Index) //nolint:forcetypeassert
+
+	for _, diag := range directives.Diagnostics() {
 		pass.Report(diag)
 	}
 
-	newMissingFieldsVisitor(pass, config, processor).run()
-	newTagMigrationVisitor(pass, processor).run()
+	newMissingFieldsVisitor(pass, config, processor, directives).run()
+	newTagMigrationVisitor(pass, directives).run()
 }

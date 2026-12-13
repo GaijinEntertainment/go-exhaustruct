@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"dev.gaijin.team/go/exhaustruct/v5/internal/astutil"
 	"dev.gaijin.team/go/exhaustruct/v5/internal/directive"
+	"dev.gaijin.team/go/exhaustruct/v5/internal/directive/directivetest"
 	"dev.gaijin.team/go/exhaustruct/v5/internal/pattern"
 	"dev.gaijin.team/go/exhaustruct/v5/internal/structure"
 )
@@ -52,7 +52,7 @@ func Test_Processor_Get(t *testing.T) {
 
 				typeName, strct, pos := td.resolveType(t, tt.structName)
 
-				info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+				info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 				require.NotNil(t, info)
 				assert.Equal(t, tt.structName, info.Name)
@@ -67,7 +67,7 @@ func Test_Processor_Get(t *testing.T) {
 
 		typeName, strct, pos := td.resolveType(t, "MixedExported")
 
-		info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+		info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 		require.NotNil(t, info)
 		require.Len(t, info.Fields.Items, 3)
@@ -104,7 +104,7 @@ func Test_Processor_Get(t *testing.T) {
 
 				typeName, strct, pos := td.resolveType(t, tt.structName)
 
-				info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+				info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 				require.NotNil(t, info)
 				assert.Equal(t, tt.enforced, info.Enforced, "enforced mismatch")
@@ -122,7 +122,7 @@ func Test_Processor_Get(t *testing.T) {
 
 			typeName, strct, pos := td.resolveType(t, "WithOptionalDoc")
 
-			info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+			info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 			require.NotNil(t, info)
 			require.Len(t, info.Fields.Items, 2)
@@ -139,7 +139,7 @@ func Test_Processor_Get(t *testing.T) {
 
 			typeName, strct, pos := td.resolveType(t, "WithOptionalInline")
 
-			info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+			info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 			require.NotNil(t, info)
 			require.Len(t, info.Fields.Items, 2)
@@ -156,7 +156,7 @@ func Test_Processor_Get(t *testing.T) {
 
 			typeName, strct, pos := td.resolveType(t, "WithEnforcedField")
 
-			info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+			info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 			require.NotNil(t, info)
 			require.Len(t, info.Fields.Items, 2)
@@ -173,7 +173,7 @@ func Test_Processor_Get(t *testing.T) {
 
 			typeName, strct, pos := td.resolveType(t, "WithMixedDirectives")
 
-			info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+			info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 			require.NotNil(t, info)
 			require.Len(t, info.Fields.Items, 3)
@@ -196,17 +196,14 @@ func Test_Processor_Get(t *testing.T) {
 		t.Parallel()
 
 		// Use fresh processor to avoid cache pollution from other tests
-		fp := astutil.NewFileParser()
-		proc := structure.NewProcessor(
-			directive.NewScanner(fp),
-		)
+		proc := structure.NewProcessor()
 
 		// Pass underlying struct type directly to simulate anonymous struct
 		typ := td.getType(t, "SingleField")
 		strct := types.Unalias(typ).Underlying().(*types.Struct) //nolint:forcetypeassert
 
 		// nil named + NoPos simulates anonymous struct
-		info := proc.ResolveStruct(td.fset, nil, strct, token.NoPos, td.pkg)
+		info := proc.ResolveStruct(td.directives, nil, strct, token.NoPos, td.pkg)
 
 		require.NotNil(t, info)
 		assert.Equal(t, structure.AnonymousName, info.Name)
@@ -215,22 +212,16 @@ func Test_Processor_Get(t *testing.T) {
 	t.Run("unpopulated processor", func(t *testing.T) {
 		t.Parallel()
 
-		// Use fresh processor without pre-populating directives
-		fp := astutil.NewFileParser()
-		proc := structure.NewProcessor(
-			directive.NewScanner(fp),
-		)
+		proc := structure.NewProcessor()
 
 		typeName, strct, pos := td.resolveType(t, "IgnoredStruct")
 
-		info := proc.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+		info := proc.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 		require.NotNil(t, info)
 
-		// A processor given no files still answers with the directives of the
-		// type's own file: the lookup that resolves it parses that file on
-		// demand, so pre-populating the parser changes what it costs and never
-		// what it finds.
+		// A processor holds no directives of its own: it reads them from the
+		// index it is handed, whichever processor resolves the type first.
 		assert.True(t, info.Ignored, "the type's own directive has to be resolved")
 	})
 
@@ -242,7 +233,7 @@ func Test_Processor_Get(t *testing.T) {
 
 			typeName, strct, pos := td.resolveType(t, "WithEmbedded")
 
-			info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+			info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 			require.NotNil(t, info)
 			require.Len(t, info.Fields.Items, 2)
@@ -259,7 +250,7 @@ func Test_Processor_Get(t *testing.T) {
 
 			typeName, strct, pos := td.resolveType(t, "WithUnexportedEmbedded")
 
-			info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+			info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 			require.NotNil(t, info)
 			require.Len(t, info.Fields.Items, 2)
@@ -279,7 +270,7 @@ func Test_Struct_SkippedFields(t *testing.T) {
 	td := loadTestdata(t)
 
 	typeName, strct, pos := td.resolveType(t, "LiteralTest")
-	info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+	info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 	require.Len(t, info.Fields.Items, 4)
 	assert.False(t, info.Fields.Items[0].Optional) // ExportedRequired
@@ -372,7 +363,7 @@ func Test_Struct_SkippedFields(t *testing.T) {
 		t.Parallel()
 
 		typeName, strct, pos := td.resolveType(t, "Empty")
-		info := td.processor.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+		info := td.processor.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 		lit := &ast.CompositeLit{Elts: []ast.Expr{}}
 
@@ -388,6 +379,7 @@ type testdata struct {
 	pkg        *types.Package
 	namedTypes map[string]types.Type
 	processor  *structure.Processor
+	directives *directive.Index
 }
 
 // loadTestdata parses the testdata file and type-checks it.
@@ -432,17 +424,13 @@ func loadTestdata(t *testing.T) *testdata {
 		namedTypes[ident.Name] = tn.Type()
 	}
 
-	fp := astutil.NewFileParser()
-	dirScanner := directive.NewScanner(fp)
-
-	dirScanner.ProcessFiles(fset, file)
-
 	return &testdata{
 		fset:       fset,
 		file:       file,
 		pkg:        pkg,
 		namedTypes: namedTypes,
-		processor:  structure.NewProcessor(dirScanner),
+		processor:  structure.NewProcessor(),
+		directives: directivetest.Index(t, fset, info, file),
 	}
 }
 
@@ -520,15 +508,13 @@ func Test_Processor_WithPatterns(t *testing.T) {
 	t.Run("WithEnforce", func(t *testing.T) {
 		t.Parallel()
 
-		fp := astutil.NewFileParser()
 		proc := structure.NewProcessor(
-			directive.NewScanner(fp),
 			structure.WithEnforce(mustList(t, `testdata\.MultiField`)),
 		)
 
 		typeName, strct, pos := td.resolveType(t, "MultiField")
 
-		info := proc.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+		info := proc.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 		require.NotNil(t, info)
 		assert.True(t, info.PatternEnforced)
@@ -539,15 +525,13 @@ func Test_Processor_WithPatterns(t *testing.T) {
 	t.Run("WithIgnore", func(t *testing.T) {
 		t.Parallel()
 
-		fp := astutil.NewFileParser()
 		proc := structure.NewProcessor(
-			directive.NewScanner(fp),
 			structure.WithIgnore(mustList(t, `testdata\.MultiField`)),
 		)
 
 		typeName, strct, pos := td.resolveType(t, "MultiField")
 
-		info := proc.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+		info := proc.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 		require.NotNil(t, info)
 		assert.False(t, info.PatternEnforced)
@@ -558,15 +542,13 @@ func Test_Processor_WithPatterns(t *testing.T) {
 	t.Run("WithOptional", func(t *testing.T) {
 		t.Parallel()
 
-		fp := astutil.NewFileParser()
 		proc := structure.NewProcessor(
-			directive.NewScanner(fp),
 			structure.WithOptional(mustList(t, `testdata\.MultiField`)),
 		)
 
 		typeName, strct, pos := td.resolveType(t, "MultiField")
 
-		info := proc.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+		info := proc.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 		require.NotNil(t, info)
 		assert.False(t, info.PatternEnforced)
@@ -577,15 +559,13 @@ func Test_Processor_WithPatterns(t *testing.T) {
 	t.Run("WithAllowEmpty", func(t *testing.T) {
 		t.Parallel()
 
-		fp := astutil.NewFileParser()
 		proc := structure.NewProcessor(
-			directive.NewScanner(fp),
 			structure.WithAllowEmpty(mustList(t, `testdata\.MultiField`)),
 		)
 
 		typeName, strct, pos := td.resolveType(t, "MultiField")
 
-		info := proc.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+		info := proc.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 		require.NotNil(t, info)
 		assert.True(t, info.AllowEmptyDecl)
@@ -594,9 +574,7 @@ func Test_Processor_WithPatterns(t *testing.T) {
 	t.Run("non-matching patterns", func(t *testing.T) {
 		t.Parallel()
 
-		fp := astutil.NewFileParser()
 		proc := structure.NewProcessor(
-			directive.NewScanner(fp),
 			structure.WithEnforce(mustList(t, `other\.Type`)),
 			structure.WithIgnore(mustList(t, `other\.Type`)),
 			structure.WithOptional(mustList(t, `other\.Type`)),
@@ -605,7 +583,7 @@ func Test_Processor_WithPatterns(t *testing.T) {
 
 		typeName, strct, pos := td.resolveType(t, "MultiField")
 
-		info := proc.ResolveStruct(td.fset, typeName, strct, pos, td.pkg)
+		info := proc.ResolveStruct(td.directives, typeName, strct, pos, td.pkg)
 
 		require.NotNil(t, info)
 		assert.False(t, info.PatternEnforced)
@@ -635,11 +613,8 @@ func Test_Processor_ResolveStruct_LineDirective(t *testing.T) {
 	pkg, err := conf.Check("testdata", fset, []*ast.File{file}, info)
 	require.NoError(t, err)
 
-	fp := astutil.NewFileParser()
-	scanner := directive.NewScanner(fp)
-	proc := structure.NewProcessor(scanner)
-
-	scanner.ProcessFiles(fset, file)
+	proc := structure.NewProcessor()
+	directives := directivetest.Index(t, fset, info, file)
 
 	resolve := func(name string) *structure.Struct {
 		t.Helper()
@@ -654,7 +629,7 @@ func Test_Processor_ResolveStruct_LineDirective(t *testing.T) {
 		strct, ok := typeName.Type().Underlying().(*types.Struct)
 		require.True(t, ok)
 
-		return proc.ResolveStruct(fset, typeName, strct, typeName.Pos(), pkg)
+		return proc.ResolveStruct(directives, typeName, strct, typeName.Pos(), pkg)
 	}
 
 	optional := resolve("LinedOptional")
@@ -672,8 +647,6 @@ func Test_Processor_ResolveStruct_PositionCollision(t *testing.T) {
 	t.Parallel()
 
 	fset := token.NewFileSet()
-	// Named after a real file so directive and origin lookups can read it; the
-	// declarations below are synthetic and absent from it.
 	file := fset.AddFile("testdata/structs.go", -1, 10000)
 	pos := file.Pos(0)
 
@@ -685,11 +658,10 @@ func Test_Processor_ResolveStruct_PositionCollision(t *testing.T) {
 	require.Equal(t, fset.Position(aaaName.Pos()), fset.Position(bbbName.Pos()),
 		"test setup: both declarations must share a position")
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp))
+	proc := structure.NewProcessor()
 
-	aaa := proc.ResolveStruct(fset, aaaName, aaaStruct, pos, pkg)
-	bbb := proc.ResolveStruct(fset, bbbName, bbbStruct, pos, pkg)
+	aaa := proc.ResolveStruct(nil, aaaName, aaaStruct, pos, pkg)
+	bbb := proc.ResolveStruct(nil, bbbName, bbbStruct, pos, pkg)
 
 	require.NotNil(t, aaa)
 	require.NotNil(t, bbb)
@@ -719,11 +691,10 @@ func Test_Processor_ResolveStruct_NameCollision(t *testing.T) {
 	firstName, firstStruct := synthStruct(first, pos, "Config", "X")
 	secondName, secondStruct := synthStruct(second, pos, "Config", "P", "Q", "R")
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp))
+	proc := structure.NewProcessor()
 
-	resolvedFirst := proc.ResolveStruct(fset, firstName, firstStruct, pos, first)
-	resolvedSecond := proc.ResolveStruct(fset, secondName, secondStruct, pos, second)
+	resolvedFirst := proc.ResolveStruct(nil, firstName, firstStruct, pos, first)
+	resolvedSecond := proc.ResolveStruct(nil, secondName, secondStruct, pos, second)
 
 	require.NotNil(t, resolvedFirst)
 	require.NotNil(t, resolvedSecond)
@@ -807,10 +778,9 @@ func Test_Struct_SkippedFields_PromotedShadowed(t *testing.T) {
 		types.NewField(pos, pkg, "Inner", innerNamed, true),
 		types.NewField(pos, pkg, "x", types.Typ[types.Int], false))
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp))
+	proc := structure.NewProcessor()
 
-	strct := proc.ResolveStruct(fset, outerName, outerStruct, pos, pkg)
+	strct := proc.ResolveStruct(nil, outerName, outerStruct, pos, pkg)
 	require.NotNil(t, strct)
 
 	// Outer.x shadows Inner.x, so `x` initializes the outer field and Inner is
@@ -838,10 +808,9 @@ func promotedFixture(t *testing.T) *structure.Struct {
 		types.NewField(pos, pkg, "B", bNamed, true),
 		types.NewField(pos, pkg, "a", types.Typ[types.Int], false))
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp))
+	proc := structure.NewProcessor()
 
-	strct := proc.ResolveStruct(fset, aName, aStruct, pos, pkg)
+	strct := proc.ResolveStruct(nil, aName, aStruct, pos, pkg)
 	require.NotNil(t, strct)
 
 	return strct
@@ -892,10 +861,9 @@ func Test_Struct_SkippedFields_BelowGo127(t *testing.T) {
 		types.NewField(pos, pkg, "hidden", hiddenNamed, true),
 		types.NewField(pos, pkg, "Own", types.Typ[types.Int], false))
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp))
+	proc := structure.NewProcessor()
 
-	strct := proc.ResolveStruct(fset, wrapperName, wrapperStruct, pos, pkg)
+	strct := proc.ResolveStruct(nil, wrapperName, wrapperStruct, pos, pkg)
 	require.NotNil(t, strct)
 
 	lit := parseLiteral(t, `Wrapper{Own: 1}`)
@@ -971,10 +939,9 @@ func outerWithInnerFixture(t *testing.T, opts ...structure.Option) *structure.St
 		types.NewField(pos, pkg, "Inner", innerNamed, true),
 		types.NewField(pos, pkg, "Own", types.Typ[types.Int], false))
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp), opts...)
+	proc := structure.NewProcessor(opts...)
 
-	strct := proc.ResolveStruct(fset, outerName, outerStruct, pos, pkg)
+	strct := proc.ResolveStruct(nil, outerName, outerStruct, pos, pkg)
 	require.NotNil(t, strct)
 
 	return strct
@@ -997,10 +964,9 @@ func Test_Struct_SkippedFields_EmbeddedPointer(t *testing.T) {
 		types.NewField(pos, pkg, "C", types.NewPointer(cNamed), true),
 		types.NewField(pos, pkg, "a", types.Typ[types.Int], false))
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp))
+	proc := structure.NewProcessor()
 
-	strct := proc.ResolveStruct(fset, aName, aStruct, pos, pkg)
+	strct := proc.ResolveStruct(nil, aName, aStruct, pos, pkg)
 	require.NotNil(t, strct)
 
 	require.Nil(t, strct.Fields.Items[0].Embedded, "an embedded pointer promotes nothing")
@@ -1022,8 +988,7 @@ func Test_Processor_ResolveStruct_Concurrent(t *testing.T) {
 
 	typeName, strct := synthStruct(pkg, pos, "Racy", "A", "B")
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp))
+	proc := structure.NewProcessor()
 
 	const callers = 64
 
@@ -1033,7 +998,7 @@ func Test_Processor_ResolveStruct_Concurrent(t *testing.T) {
 
 	for i := range callers {
 		wg.Go(func() {
-			resolved[i] = proc.ResolveStruct(fset, typeName, strct, pos, pkg)
+			resolved[i] = proc.ResolveStruct(nil, typeName, strct, pos, pkg)
 		})
 	}
 
@@ -1063,14 +1028,12 @@ func Test_Struct_SkippedFields_Shadowed(t *testing.T) {
 		types.NewField(pos, pkg, "Inner", innerNamed, true),
 		types.NewField(pos, pkg, "x", types.Typ[types.Int], false))
 
-	fp := astutil.NewFileParser()
 	proc := structure.NewProcessor(
-		directive.NewScanner(fp),
 		structure.WithOptional(mustList(t, `.*\.Outer$`)),
 		structure.WithEnforce(mustList(t, `.*\.Outer#x`)),
 	)
 
-	strct := proc.ResolveStruct(fset, outerName, outerStruct, pos, pkg)
+	strct := proc.ResolveStruct(nil, outerName, outerStruct, pos, pkg)
 	require.NotNil(t, strct)
 
 	// `x` writes the direct field. Inner.x carries the same path and is
@@ -1099,14 +1062,12 @@ func Test_Struct_SkippedFields_ShadowedAmbiguous(t *testing.T) {
 		types.NewField(pos, pkg, "Left", leftNamed, true),
 		types.NewField(pos, pkg, "Right", rightNamed, true))
 
-	fp := astutil.NewFileParser()
 	proc := structure.NewProcessor(
-		directive.NewScanner(fp),
 		structure.WithOptional(mustList(t, `.*\.Outer$`)),
 		structure.WithEnforce(mustList(t, `.*\.Outer#x`)),
 	)
 
-	strct := proc.ResolveStruct(fset, outerName, outerStruct, pos, pkg)
+	strct := proc.ResolveStruct(nil, outerName, outerStruct, pos, pkg)
 	require.NotNil(t, strct)
 
 	assert.Empty(t, structure.FormatFieldNames(
@@ -1129,13 +1090,12 @@ func Test_Struct_ResolveStruct_AnonymousPerCaller(t *testing.T) {
 		types.NewField(pos, first, "A", types.Typ[types.Int], false),
 	}, nil)
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp))
+	proc := structure.NewProcessor()
 
-	fromFirst := proc.ResolveStruct(fset, nil, strct, pos, first)
+	fromFirst := proc.ResolveStruct(nil, nil, strct, pos, first)
 	require.NotNil(t, fromFirst)
 
-	fromSecond := proc.ResolveStruct(fset, nil, strct, pos, second)
+	fromSecond := proc.ResolveStruct(nil, nil, strct, pos, second)
 	require.NotNil(t, fromSecond)
 
 	assert.Equal(t, "example.com/first."+structure.AnonymousName, fromFirst.FullPath)
@@ -1157,14 +1117,12 @@ func Test_Struct_SkippedFields_BroadPattern(t *testing.T) {
 
 	typeName, strct := synthStruct(pkg, pos, "Outer", "A", "B")
 
-	fp := astutil.NewFileParser()
 	proc := structure.NewProcessor(
-		directive.NewScanner(fp),
 		structure.WithOptional(mustList(t, `.*\.Outer$`)),
 		structure.WithEnforce(mustList(t, `.*\.Outer.*`)),
 	)
 
-	resolved := proc.ResolveStruct(fset, typeName, strct, pos, pkg)
+	resolved := proc.ResolveStruct(nil, typeName, strct, pos, pkg)
 	require.NotNil(t, resolved)
 
 	assert.Empty(t, structure.FormatFieldNames(
@@ -1203,10 +1161,9 @@ func Test_Struct_SkippedFields_ShadowedAcrossPackages(t *testing.T) {
 		types.NewField(pos, own, "Mine", mineNamed, true),
 		types.NewField(pos, own, "Theirs", theirsNamed, true))
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp))
+	proc := structure.NewProcessor()
 
-	strct := proc.ResolveStruct(fset, outerName, outerStruct, pos, own)
+	strct := proc.ResolveStruct(nil, outerName, outerStruct, pos, own)
 	require.NotNil(t, strct)
 
 	assert.Equal(t, "Mine, Theirs", structure.FormatFieldNames(
@@ -1312,12 +1269,11 @@ func Test_Struct_SkippedFields_PromotedPatterns(t *testing.T) {
 				types.NewField(pos, pkg, "B", bNamed, true),
 				types.NewField(pos, pkg, "a", types.Typ[types.Int], false))
 
-			fp := astutil.NewFileParser()
 			proc := structure.NewProcessor(
-				directive.NewScanner(fp), tt.opts...,
+				tt.opts...,
 			)
 
-			strct := proc.ResolveStruct(fset, aName, aStruct, pos, pkg)
+			strct := proc.ResolveStruct(nil, aName, aStruct, pos, pkg)
 			require.NotNil(t, strct)
 
 			lit := parseLiteral(t, `A{b: 1, a: 2, c1: 3}`)
@@ -1345,10 +1301,9 @@ func Test_Struct_SkippedFields_PositionalBlank(t *testing.T) {
 		types.NewField(pos, pkg, "_", types.NewArray(types.Typ[types.Byte], 3), false),
 		types.NewField(pos, pkg, "B", types.Typ[types.Byte], false))
 
-	fp := astutil.NewFileParser()
-	proc := structure.NewProcessor(directive.NewScanner(fp))
+	proc := structure.NewProcessor()
 
-	resolved := proc.ResolveStruct(fset, typeName, strct, pos, pkg)
+	resolved := proc.ResolveStruct(nil, typeName, strct, pos, pkg)
 	require.NotNil(t, resolved)
 
 	require.Len(t, resolved.Fields.Items, 3, "the blank field holds its position")

@@ -68,7 +68,7 @@ func fMixedTerms[T mixedTerms]()       {}
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			core := coreStruct(token.NewFileSet(), nil, typeParamOf(t, pkg, tt.give))
+			core := coreStruct(nil, typeParamOf(t, pkg, tt.give))
 
 			if !tt.wantCore {
 				assert.Nil(t, core)

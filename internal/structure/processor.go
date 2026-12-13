@@ -4,7 +4,6 @@ import (
 	"go/token"
 	"go/types"
 
-	"dev.gaijin.team/go/exhaustruct/v5/internal/astutil"
 	"dev.gaijin.team/go/exhaustruct/v5/internal/cache"
 	"dev.gaijin.team/go/exhaustruct/v5/internal/directive"
 	"dev.gaijin.team/go/exhaustruct/v5/internal/pattern"
@@ -30,7 +29,6 @@ type structKey struct {
 }
 
 type Processor struct {
-	directives  *directive.Scanner
 	fieldsCache *cache.Cache[*types.Struct, *structFields]
 	structCache *cache.Cache[structKey, *Struct]
 
@@ -60,9 +58,8 @@ func WithAllowEmpty(patterns pattern.List) Option {
 
 const cachePreallocSize = 64
 
-func NewProcessor(directives *directive.Scanner, opts ...Option) *Processor {
+func NewProcessor(opts ...Option) *Processor {
 	p := &Processor{
-		directives:  directives,
 		fieldsCache: cache.New[*types.Struct, *structFields](cachePreallocSize),
 		structCache: cache.New[structKey, *Struct](cachePreallocSize),
 	}
@@ -74,23 +71,21 @@ func NewProcessor(directives *directive.Scanner, opts ...Option) *Processor {
 	return p
 }
 
-// Directives returns the directive scanner the processor was constructed
-// with, shared so callers can resolve use-site directives against the same
-// cache.
-func (p *Processor) Directives() *directive.Scanner {
-	return p.directives
-}
-
 // ResolveStruct returns Struct metadata for the given type.
 // Type resolution (pointers, aliases) is done by the caller.
 //
 // Parameters:
+//   - directives: the directive index of the package being analyzed; the
+//     result is cached across packages, and every package that reaches a type
+//     reads the same directives for it
 //   - typeName: the type's TypeName, or nil for anonymous structs
 //   - strct: the underlying struct type (required)
-//   - pos: position of type definition (from analyzer's AST inspection)
+//   - pos: position of type definition (from analyzer's AST inspection), or
+//     NoPos where no declaration carries type-level directives; an anonymous
+//     struct's lies in a file of the package being analyzed
 //   - callerPkg: package context, used for anonymous struct path
 func (p *Processor) ResolveStruct(
-	fset *token.FileSet,
+	directives *directive.Index,
 	typeName *types.TypeName,
 	strct *types.Struct,
 	pos token.Pos,
@@ -109,10 +104,10 @@ func (p *Processor) ResolveStruct(
 	// racing to build the same type would each pay for it and each hold a
 	// value the other does not.
 	return p.structCache.GetOrSet(key, func() *Struct {
-		s := p.buildStruct(typeName, astutil.PhysicalPosition(fset, pos), callerPkg)
+		s := p.buildStruct(typeName, callerPkg)
 
-		p.populateFields(fset, s, strct)
-		p.resolveStructDirectives(fset, s)
+		p.populateFields(directives, s, strct)
+		resolveStructDirectives(directives, s, typeName, pos)
 		p.matchStructPatterns(s)
 
 		return s
@@ -120,7 +115,7 @@ func (p *Processor) ResolveStruct(
 }
 
 // buildStruct creates Struct metadata from type info.
-func (*Processor) buildStruct(typeName *types.TypeName, pos token.Position, callerPkg *types.Package) *Struct {
+func (*Processor) buildStruct(typeName *types.TypeName, callerPkg *types.Package) *Struct {
 	if typeName != nil {
 		pkg := typeName.Pkg()
 
@@ -128,7 +123,6 @@ func (*Processor) buildStruct(typeName *types.TypeName, pos token.Position, call
 			Name:        typeName.Name(),
 			FullPath:    pkg.Path() + "." + typeName.Name(),
 			PackageName: pkg.Name(),
-			Position:    pos,
 		}
 	}
 
@@ -137,25 +131,24 @@ func (*Processor) buildStruct(typeName *types.TypeName, pos token.Position, call
 		Name:        AnonymousName,
 		FullPath:    callerPkg.Path() + "." + AnonymousName,
 		PackageName: callerPkg.Name(),
-		Position:    pos,
 	}
 }
 
 // getStructFields returns the raw field data of strct, from the cache when it
 // is there.
-func (p *Processor) getStructFields(fset *token.FileSet, strct *types.Struct) *structFields {
+func (p *Processor) getStructFields(directives *directive.Index, strct *types.Struct) *structFields {
 	if fields, ok := p.fieldsCache.Get(strct); ok {
 		return fields
 	}
 
-	fields := p.resolveStructFields(fset, strct)
+	fields := p.resolveStructFields(directives, strct)
 
 	p.fieldsCache.Set(strct, fields)
 
 	return fields
 }
 
-func (p *Processor) resolveStructFields(fset *token.FileSet, strct *types.Struct) *structFields {
+func (p *Processor) resolveStructFields(directives *directive.Index, strct *types.Struct) *structFields {
 	result := &structFields{
 		strct:       strct,
 		packagePath: "",
@@ -174,16 +167,14 @@ func (p *Processor) resolveStructFields(fset *token.FileSet, strct *types.Struct
 
 		if f.Embedded() {
 			if embedded, ok := embeddedStruct(f.Type()); ok {
-				field.embedded = p.getStructFields(fset, embedded)
+				field.embedded = p.getStructFields(directives, embedded)
 			}
 		}
 
-		if p.directives != nil {
-			o := p.directives.LookupPos(fset, f.Pos()).Optionality()
+		o := directives.Field(f).Optionality()
 
-			field.enforced = o.Enforced
-			field.optional = o.Optional
-		}
+		field.enforced = o.Enforced
+		field.optional = o.Optional
 
 		result.fields = append(result.fields, field)
 	}
@@ -191,8 +182,8 @@ func (p *Processor) resolveStructFields(fset *token.FileSet, strct *types.Struct
 	return result
 }
 
-func (p *Processor) populateFields(fset *token.FileSet, s *Struct, strct *types.Struct) {
-	s.Fields = p.buildFields(s, p.getStructFields(fset, strct))
+func (p *Processor) populateFields(directives *directive.Index, s *Struct, strct *types.Struct) {
+	s.Fields = p.buildFields(s, p.getStructFields(directives, strct))
 
 	s.Fields.paths = indexPromotion(&s.Fields)
 }
@@ -327,12 +318,20 @@ func embeddedStruct(typ types.Type) (*types.Struct, bool) {
 	return strct, ok
 }
 
-func (p *Processor) resolveStructDirectives(fset *token.FileSet, s *Struct) {
-	if p.directives == nil || !s.Position.IsValid() {
+// resolveStructDirectives reads the type-level directives of s: those of the
+// declaration typeName names, or, for an anonymous struct, those written at pos.
+func resolveStructDirectives(directives *directive.Index, s *Struct, typeName *types.TypeName, pos token.Pos) {
+	if !pos.IsValid() {
 		return
 	}
 
-	dirs := p.directives.Lookup(fset, s.Position)
+	var dirs directive.Directives
+
+	if typeName != nil {
+		dirs = directives.Type(typeName)
+	} else {
+		dirs = directives.At(pos)
+	}
 
 	s.Enforced = dirs.Contains(directive.Enforce)
 	s.Ignored = dirs.Contains(directive.Ignore)

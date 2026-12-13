@@ -1,14 +1,15 @@
 package analyzer_test
 
 import (
+	"go/types"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/checker"
 	"golang.org/x/tools/go/packages"
 
 	"dev.gaijin.team/go/exhaustruct/v5/analyzer"
@@ -18,10 +19,10 @@ import (
 // standard library types used to produce positionless "read file" diagnostics.
 //
 // It cannot use analysistest, which type-checks dependencies from source and so
-// reports standard library definitions at real, readable paths. Real drivers
-// (singlechecker, go vet, golangci-lint) load dependencies from export data,
-// where the compiler records the literal "$GOROOT" placeholder instead of a
-// path that can be opened. This test loads the fixture the same way.
+// reports standard library definitions at real, readable paths. golangci-lint
+// loads a dependency from export data once it holds the dependency's facts,
+// and there the compiler records the literal "$GOROOT" placeholder instead of
+// a path that can be opened. This test loads the fixture the same way.
 func TestAnalyzer_StdlibExportData(t *testing.T) {
 	t.Parallel()
 
@@ -96,20 +97,65 @@ func stdlibTypePos(t *testing.T, pkg *packages.Package, importPath, typeName str
 	return ""
 }
 
-// analyze runs an analyzer over a loaded package and collects its diagnostics.
+// analyze runs an analyzer, and the analyzers it requires, over one loaded
+// package and collects the diagnostics of the analyzer itself. It drives them
+// the way golangci-lint does a package whose dependencies come from export
+// data with their facts already at hand; the standard library records none.
+// go/analysis/checker cannot do that: an analyzer with facts makes it analyze
+// every dependency, which export data carries no syntax for.
 func analyze(t *testing.T, a *analysis.Analyzer, pkg *packages.Package) []analysis.Diagnostic {
 	t.Helper()
 
-	graph, err := checker.Analyze([]*analysis.Analyzer{a}, []*packages.Package{pkg}, nil)
-	require.NoError(t, err)
+	facts := make(map[types.Object]analysis.Fact)
+	results := make(map[*analysis.Analyzer]any)
 
 	var diags []analysis.Diagnostic
 
-	for act := range graph.All() {
-		require.NoError(t, act.Err)
+	var run func(*analysis.Analyzer)
 
-		diags = append(diags, act.Diagnostics...)
+	run = func(current *analysis.Analyzer) {
+		if _, done := results[current]; done {
+			return
+		}
+
+		for _, req := range current.Requires {
+			run(req)
+		}
+
+		pass := &analysis.Pass{
+			Analyzer:   current,
+			Fset:       pkg.Fset,
+			Files:      pkg.Syntax,
+			Pkg:        pkg.Types,
+			TypesInfo:  pkg.TypesInfo,
+			TypesSizes: pkg.TypesSizes,
+			ResultOf:   results,
+			ReadFile:   os.ReadFile,
+			Report: func(d analysis.Diagnostic) {
+				if current == a {
+					diags = append(diags, d)
+				}
+			},
+			ExportObjectFact: func(obj types.Object, fact analysis.Fact) {
+				facts[obj] = fact
+			},
+			ImportObjectFact: func(obj types.Object, fact analysis.Fact) bool {
+				found, ok := facts[obj]
+				if ok {
+					reflect.ValueOf(fact).Elem().Set(reflect.ValueOf(found).Elem())
+				}
+
+				return ok
+			},
+		}
+
+		result, err := current.Run(pass)
+		require.NoError(t, err)
+
+		results[current] = result
 	}
+
+	run(a)
 
 	return diags
 }

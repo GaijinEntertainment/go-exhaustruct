@@ -45,8 +45,7 @@ type Struct struct {
 	FullPath    string
 	PackageName string
 
-	Position token.Position //exhaustruct:optional
-	Fields   Fields         //exhaustruct:optional
+	Fields Fields //exhaustruct:optional
 
 	Enforced bool //exhaustruct:optional
 	Ignored  bool //exhaustruct:optional
