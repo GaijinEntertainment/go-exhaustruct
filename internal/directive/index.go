@@ -7,8 +7,6 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
-
-	"dev.gaijin.team/go/exhaustruct/v5/internal/astutil"
 )
 
 // Fact holds the directives written at the declaration of a named type, an
@@ -61,9 +59,10 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	for _, file := range pass.Files {
-		fd, diags := parseFileDirectives(pass.Fset, file)
+		tf := pass.Fset.File(file.Pos())
+		fd, diags := parseFileDirectives(tf, file)
 
-		idx.files[pass.Fset.File(file.Pos())] = fd
+		idx.files[tf] = fd
 		idx.diagnostics = append(idx.diagnostics, diags...)
 	}
 
@@ -137,7 +136,7 @@ func (ix *Index) At(pos token.Pos) Directives {
 		return nil
 	}
 
-	return ix.files[f][astutil.PhysicalLine(ix.fset, pos)]
+	return ix.files[f][physicalLine(f, pos)]
 }
 
 // Diagnostics returns the findings about the directives written in the files of
