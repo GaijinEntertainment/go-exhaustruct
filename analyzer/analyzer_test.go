@@ -230,6 +230,12 @@ func typeCases() []typeCase {
 			testFixes:   false,
 		},
 		{
+			name:        "standard library",
+			config:      analyzer.Config{},
+			testPackage: "testdata/types/stdlib",
+			testFixes:   false,
+		},
+		{
 			name:        "imported directives",
 			config:      analyzer.Config{},
 			testPackage: "testdata/types/imported",
