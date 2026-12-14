@@ -17,8 +17,10 @@ import (
 )
 
 // directiveKinds declares a type for each directive a declaring package can
-// carry, on the type and on a field. Only the source holds them: export data
-// keeps the position of each declaration and none of its comments.
+// carry, on the type and on a field, and a type for each way a literal reaches
+// a field other than through the named type that declares it. Only the source
+// holds the directives: export data keeps the position of each declaration and
+// none of its comments.
 const directiveKinds = `package %s
 
 //exhaustruct:optional
@@ -43,11 +45,39 @@ type EnforcedField struct {
 }
 
 type Unmarked struct{ Name string }
+
+type unexported struct {
+	Name string
+	Note string //exhaustruct:optional
+}
+
+type Aliased = unexported
+
+type Generic[T any] struct {
+	Name T
+	Note T //exhaustruct:optional
+}
+
+type Embedding struct {
+	OptionalField
+	Extra string
+}
+
+type Listed []struct {
+	Name string
+	Note string //exhaustruct:optional
+}
+
+type (
+	//exhaustruct:optional
+	Grouped struct{ Name string }
+)
 `
 
 // trimpathFixture is a tree of modules the go command runs in. Its consumer
 // package builds a literal of every type in directiveKinds from each declaring
-// package.
+// package. Its indirect package builds one of a type it reaches only through
+// the package between them, without importing the declaring package.
 type trimpathFixture struct {
 	dir       string
 	env       []string
@@ -116,13 +146,13 @@ func TestAnalyzer_Trimpath(t *testing.T) {
 
 // vetArgs runs the tool under go vet, which hands it one package at a time.
 func vetArgs(tool string, flags []string) []string {
-	return append(append([]string{"go", "vet", "-vettool=" + tool}, flags...), "./consumer/")
+	return append(append([]string{"go", "vet", "-vettool=" + tool}, flags...), "./consumer/", "./indirect/")
 }
 
 // standaloneArgs runs the tool as a command of its own, which loads the
 // packages itself.
 func standaloneArgs(tool string, flags []string) []string {
-	return append(append([]string{tool}, flags...), "./consumer/")
+	return append(append([]string{tool}, flags...), "./consumer/", "./indirect/")
 }
 
 // TestAnalyzer_TrimpathVetCache runs the vet tool where go vet takes the vetx
@@ -317,22 +347,81 @@ func writeConsumer(t *testing.T, fixture trimpathFixture) {
 	%[1]sOptionalField = %[1]s.OptionalField{Name: ""}
 	%[1]sEnforcedField = %[1]s.EnforcedField{}
 	%[1]sUnmarked      = %[1]s.Unmarked{}
+	%[1]sAliased       = %[1]s.Aliased{}
+	%[1]sGeneric       = %[1]s.Generic[string]{}
+	%[1]sEmbedding     = %[1]s.Embedding{OptionalField: %[1]s.OptionalField{}}
+	%[1]sListed        = %[1]s.Listed{{}}
+	%[1]sGrouped       = %[1]s.Grouped{}
 `, path.Base(importPath))
 	}
 
 	src.WriteString(")\n")
 
 	writeFixture(t, filepath.Join(fixture.dir, "consumer", "consumer.go"), src.String())
+	writeIndirect(t, fixture)
+}
+
+// writeIndirect writes a package that aliases a type of each declaring package,
+// and a package that builds a literal of each alias.
+func writeIndirect(t *testing.T, fixture trimpathFixture) {
+	t.Helper()
+
+	var through, indirect strings.Builder
+
+	through.WriteString("package through\n\nimport (\n")
+
+	for _, importPath := range fixture.declaring {
+		fmt.Fprintf(&through, "\t%q\n", importPath)
+	}
+
+	through.WriteString(")\n\ntype (\n")
+	indirect.WriteString("package indirect\n\nimport \"example.com/app/through\"\n\nvar (\n")
+
+	for _, importPath := range fixture.declaring {
+		name := path.Base(importPath)
+
+		fmt.Fprintf(&through, "\t%s = %s.OptionalField\n", throughAlias(importPath), name)
+		fmt.Fprintf(&indirect, "\t%s = through.%s{}\n", name, throughAlias(importPath))
+	}
+
+	through.WriteString(")\n")
+	indirect.WriteString(")\n")
+
+	writeFixture(t, filepath.Join(fixture.dir, "through", "through.go"), through.String())
+	writeFixture(t, filepath.Join(fixture.dir, "indirect", "indirect.go"), indirect.String())
+}
+
+// throughAlias names the alias package through declares for the OptionalField
+// of a declaring package.
+func throughAlias(importPath string) string {
+	name := path.Base(importPath)
+
+	return strings.ToUpper(name[:1]) + name[1:] + "Field"
 }
 
 // wantImplicit lists what the consumer reports by default once every directive
-// of its declaring packages is read.
+// of its declaring packages is read. A literal that reaches an optional field
+// some other way than by its type's name leaves a required field out as well,
+// so one the analyzer skipped is a finding that goes missing.
 func wantImplicit(fixture trimpathFixture) []string {
-	return wantFindings(fixture,
+	want := wantFindings(fixture,
 		"Enforced is missing field Name",
 		"EnforcedField is missing field Note",
 		"Unmarked is missing field Name",
+		"Aliased is missing field Name",
+		"Generic is missing field Name",
+		"OptionalField is missing field Name",
+		"Embedding is missing field Extra",
 	)
+
+	for _, importPath := range fixture.declaring {
+		want = append(want,
+			"consumer.<anonymous> is missing field Name",
+			"through."+throughAlias(importPath)+" is missing field Name",
+		)
+	}
+
+	return want
 }
 
 // wantExplicit lists what the consumer reports under -explicit, where only an
