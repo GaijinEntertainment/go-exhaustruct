@@ -7,8 +7,6 @@ import (
 	"slices"
 
 	"golang.org/x/tools/go/analysis"
-
-	"dev.gaijin.team/go/exhaustruct/v5/internal/astutil"
 )
 
 // fileDirectives holds directives found in a single file, indexed by line number.
@@ -17,14 +15,14 @@ type fileDirectives map[int]Directives
 // parseFileDirectives parses an AST file and extracts all exhaustruct directives.
 // Returns diagnostics in case file parsing errors, directive parsing errors, or
 // conflicting directives for the same target line.
-func parseFileDirectives(fset *token.FileSet, file *ast.File) (fileDirectives, []analysis.Diagnostic) {
-	directives, diagnostics := parseCommentDirectives(fset, file.Comments)
+func parseFileDirectives(tf *token.File, file *ast.File) (fileDirectives, []analysis.Diagnostic) {
+	directives, diagnostics := parseCommentDirectives(tf, file.Comments)
 
 	if len(directives) == 0 {
 		return nil, diagnostics
 	}
 
-	retargetInline(directives, codeLines(fset, file, commentLines(directives)))
+	retargetInline(directives, codeLines(tf, file, commentLines(directives)))
 
 	result, conflicts := reduceByTarget(directives)
 
@@ -62,7 +60,7 @@ func commentLines(directives map[int][]parsedDirective) map[int]bool {
 // are nested, and the innermost is the one the directive stands beside, so the
 // latest opening line wins. A line that opens something of its own still
 // targets itself, which no opening line above it can outrank.
-func codeLines(fset *token.FileSet, file *ast.File, asked map[int]bool) map[int]int {
+func codeLines(tf *token.File, file *ast.File, asked map[int]bool) map[int]int {
 	lines := make(map[int]int, len(asked))
 
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -71,9 +69,9 @@ func codeLines(fset *token.FileSet, file *ast.File, asked map[int]bool) map[int]
 			return false
 		}
 
-		start := astutil.PhysicalLine(fset, n.Pos())
+		start := physicalLine(tf, n.Pos())
 
-		if end := astutil.PhysicalLine(fset, n.End()); end != start && asked[end] {
+		if end := physicalLine(tf, n.End()); end != start && asked[end] {
 			if target, taken := lines[end]; !taken || start > target {
 				lines[end] = start
 			}
@@ -168,7 +166,7 @@ func (d parsedDirective) sharableLines() [2]int {
 }
 
 func parseCommentDirectives(
-	fset *token.FileSet,
+	tf *token.File,
 	comments []*ast.CommentGroup,
 ) (map[int][]parsedDirective, []analysis.Diagnostic) {
 	var (
@@ -212,19 +210,23 @@ func parseCommentDirectives(
 
 			hasDirective = true
 
-			line := astutil.PhysicalLine(fset, pos)
+			line := physicalLine(tf, pos)
 
 			directives[line] = append(directives[line], parsedDirective{
 				pos:     pos,
 				line:    line,
-				endLine: astutil.PhysicalLine(fset, comment.End()),
+				endLine: physicalLine(tf, comment.End()),
 				// The whole group carries the directive down to the code, so a
 				// note written under it does not cut the reach short.
-				targetLine: astutil.PhysicalLine(fset, cg.End()) + 1,
+				targetLine: physicalLine(tf, cg.End()) + 1,
 				directives: parsed,
 			})
 		}
 	}
 
 	return directives, diagnostics
+}
+
+func physicalLine(tf *token.File, pos token.Pos) int {
+	return tf.PositionFor(pos, false).Line
 }
