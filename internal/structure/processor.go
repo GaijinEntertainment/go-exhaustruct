@@ -321,10 +321,6 @@ func embeddedStruct(typ types.Type) (*types.Struct, bool) {
 // resolveStructDirectives reads the type-level directives of s: those of the
 // declaration typeName names, or, for an anonymous struct, those written at pos.
 func resolveStructDirectives(directives *directive.Index, s *Struct, typeName *types.TypeName, pos token.Pos) {
-	if !pos.IsValid() {
-		return
-	}
-
 	var dirs directive.Directives
 
 	if typeName != nil {
