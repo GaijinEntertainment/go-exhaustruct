@@ -3,11 +3,6 @@
 // Standard library sources carry no exhaustruct directives, so their
 // definitions are resolved as directive-free. That applies to directives only:
 // the structs themselves are checked like any other.
-//
-// Unlike the other fixtures, this one is not driven by analysistest, which
-// type-checks dependencies from source. It needs them loaded from export data,
-// where standard library positions carry the compiler's literal "$GOROOT"
-// placeholder. See TestAnalyzer_StdlibExportData.
 package stdlib
 
 import (
@@ -17,11 +12,11 @@ import (
 )
 
 func shouldFailEmpty() {
-	_ = net.TCPAddr{}
+	_ = net.TCPAddr{} // want "net.TCPAddr is missing fields IP, Port, Zone"
 }
 
 func shouldFailPartial() {
-	_ = net.TCPAddr{IP: nil}
+	_ = net.TCPAddr{IP: nil} // want "net.TCPAddr is missing fields Port, Zone"
 }
 
 func shouldPassFullyDefined() {
