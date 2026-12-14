@@ -118,7 +118,7 @@ type CommentBeforeTag struct {
 
 // A directive written above the field is the author's own answer, and a newer
 // one than the tag: repeating it would put two directives in one group, which
-// the scanner refuses to read.
+// the directive index refuses to read.
 type LeadingDirective struct {
 	//exhaustruct:optional
 	Field string `exhaustruct:"optional"` // want `struct tag "exhaustruct" is not supported anymore`

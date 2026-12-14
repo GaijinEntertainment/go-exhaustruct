@@ -142,8 +142,8 @@ func buildTagFix(field *ast.Field, placement tagPlacement, tagValue string) anal
 		// A directive that already answers this name's optionality is the
 		// author's own answer, and a newer one than the tag: the tag reached v5
 		// inert, so removing it leaves that answer standing. Migrating on top of
-		// it would contradict it, or repeat it into a group the scanner then
-		// refuses to read.
+		// it would contradict it, or repeat it into a group the directive index
+		// then refuses to read.
 		if a.optionalityDecided {
 			continue
 		}
@@ -282,7 +282,7 @@ func (v *tagMigrationVisitor) anchorAt(prev, pos token.Pos) nameAnchor {
 // the two takes that line for itself and moves the name onto the next, which
 // renumbers what the generator pinned. Writing in front of the line directive
 // leaves the numbering as it stands, and the two comments form one group, which
-// the scanner reads for the code below it.
+// the directive index reads for the code below it.
 func (v *tagMigrationVisitor) aboveLineDirective(pos token.Pos) (anchor token.Pos, sharesLine bool) {
 	fset := v.pass.Fset
 
