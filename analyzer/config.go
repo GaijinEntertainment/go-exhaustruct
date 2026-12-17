@@ -2,10 +2,33 @@ package analyzer
 
 import (
 	"flag"
+	"go/types"
+	"maps"
+	"slices"
 	"strings"
 
+	"dev.gaijin.team/go/golib/e"
+	"dev.gaijin.team/go/golib/fields"
+
 	"dev.gaijin.team/go/exhaustruct/v5/internal/pattern"
+	"dev.gaijin.team/go/exhaustruct/v5/internal/structure"
 )
+
+var supportedFieldKinds = map[string]structure.FieldKind{ //nolint:gochecknoglobals // Shared by CLI and config.
+	"chan":    isKind[*types.Chan],
+	"map":     isKind[*types.Map],
+	"pointer": isKind[*types.Pointer],
+}
+
+func isKind[T types.Type](t types.Type) bool {
+	_, ok := t.(T)
+
+	return ok
+}
+
+func fieldKindNames() string {
+	return strings.Join(slices.Sorted(maps.Keys(supportedFieldKinds)), ", ")
+}
 
 type Config struct {
 	// EnforcePatterns is a list of regular expressions to match type names that
@@ -43,6 +66,10 @@ type Config struct {
 	// For example, to match type `net/http.Cookie` regular expression should be
 	// `.*/http\.Cookie`, but not `http\.Cookie`.
 	OptionalPatterns Patterns //exhaustruct:optional
+
+	// FieldKinds limits checking to fields of the listed underlying kinds.
+	// An empty list selects all fields.
+	FieldKinds []string //exhaustruct:optional
 
 	// AllowEmpty allows empty structures, effectively excluding them from the check.
 	AllowEmpty bool //exhaustruct:optional
@@ -104,6 +131,17 @@ func (c *Config) bindToFlagSet(fs *flag.FlagSet) {
 			"Each regex must match the full type name including package path. "+
 			"Example: `.*/http\\.Cookie`. Can be used multiple times.")
 
+	kindHelp := "Only check fields of this underlying kind (repeatable, supported: " + fieldKindNames() + ")"
+	fs.Func("field-kind", kindHelp, func(kind string) error {
+		if _, err := lookupFieldKind(kind); err != nil {
+			return err
+		}
+
+		c.FieldKinds = append(c.FieldKinds, kind)
+
+		return nil
+	})
+
 	fs.BoolVar(&c.AllowEmpty, "allow-empty", c.AllowEmpty,
 		"Allow empty structures, effectively excluding them from the check")
 
@@ -125,6 +163,15 @@ func (c *Config) bindToFlagSet(fs *flag.FlagSet) {
 	fs.BoolVar(&c.ReportFullTypePath, "report-full-type-path", c.ReportFullTypePath,
 		"Report full package path in error messages (e.g., 'net/http.Cookie' instead of 'http.Cookie'). "+
 			"Useful for identifying types when configuring enforce/ignore patterns.")
+}
+
+func lookupFieldKind(kind string) (structure.FieldKind, error) {
+	match, ok := supportedFieldKinds[kind]
+	if !ok {
+		return nil, e.New("unsupported field kind", fields.F("kind", kind), fields.F("supported", fieldKindNames()))
+	}
+
+	return match, nil
 }
 
 // Patterns is a list of regular expression patterns. It implements

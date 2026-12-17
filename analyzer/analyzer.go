@@ -69,6 +69,16 @@ func newBaseAnalyzer(run func(*analysis.Pass) (any, error)) *analysis.Analyzer {
 }
 
 func newProcessor(config *Config) (*structure.Processor, error) {
+	kinds := make([]structure.FieldKind, 0, len(config.FieldKinds))
+	for _, kind := range config.FieldKinds {
+		match, err := lookupFieldKind(kind)
+		if err != nil {
+			return nil, err
+		}
+
+		kinds = append(kinds, match)
+	}
+
 	enforce, err := pattern.NewList(config.EnforcePatterns...)
 	if err != nil {
 		return nil, e.NewFrom("compile enforce patterns", err, fields.F("flag", "enforce-rx"))
@@ -93,6 +103,7 @@ func newProcessor(config *Config) (*structure.Processor, error) {
 		structure.WithEnforce(enforce),
 		structure.WithIgnore(ignore),
 		structure.WithOptional(optional),
+		structure.WithFieldKinds(kinds),
 		structure.WithAllowEmpty(allowEmpty),
 	), nil
 }

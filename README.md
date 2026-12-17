@@ -196,6 +196,27 @@ exhaustruct -optional-rx 'pkg\.Config' -enforce-rx 'pkg\.Config.*' ./...
 | `-ignore-rx` | Regex pattern for types to skip (repeatable) |
 | `-optional-rx` | Regex pattern for types/fields to mark optional (repeatable) |
 
+### Field Selection
+
+Use `-field-kind` to check only omitted fields of the selected kinds.
+Repeat the flag to select multiple kinds. By default all fields are checked.
+
+```shell
+exhaustruct -field-kind map -field-kind pointer -field-kind chan ./...
+```
+
+The equivalent library setting is `analyzer.Config{FieldKinds: []string{"map", "pointer", "chan"}}`.
+The filter matches direct fields by underlying type, including named types
+and aliases. It takes precedence over field enforcement.
+
+| Kind | Matches | Risk when the field is nil |
+|------|---------|----------------------------|
+| `map` | Maps | Writing an entry panics. |
+| `pointer` | Typed pointers | Dereferencing the pointer panics. |
+| `chan` | Bidirectional, send-only and receive-only channels | A send or receive blocks forever. Closing the channel panics. |
+
+The check reports omissions. An explicit value such as `Counts: nil` passes.
+
 ### Empty Literal Allowances
 
 | Flag | Description |

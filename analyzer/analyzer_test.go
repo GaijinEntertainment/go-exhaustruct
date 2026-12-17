@@ -78,6 +78,21 @@ func TestAnalyzer(t *testing.T) {
 	analysistest.Run(t, testdataPath, a, "testdata/config/excluded")
 }
 
+func TestAnalyzerFieldKinds(t *testing.T) {
+	t.Parallel()
+
+	for _, kind := range []string{"map", "pointer", "chan"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+
+			a, err := analyzer.NewAnalyzerWithConfig(analyzer.Config{FieldKinds: []string{kind}})
+			require.NoError(t, err)
+
+			analysistest.Run(t, testdataPath, a, "testdata/config/field_kinds/"+kind)
+		})
+	}
+}
+
 func TestAnalyzerReportFullTypePath(t *testing.T) {
 	t.Parallel()
 
