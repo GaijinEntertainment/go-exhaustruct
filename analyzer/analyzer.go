@@ -73,7 +73,7 @@ func newProcessor(config *Config) (*structure.Processor, error) {
 	for _, kind := range config.FieldKinds {
 		match, err := lookupFieldKind(kind)
 		if err != nil {
-			return nil, err
+			return nil, e.NewFrom("parse field kinds", err, fields.F("flag", "field-kind"))
 		}
 
 		kinds = append(kinds, match)

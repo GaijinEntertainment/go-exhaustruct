@@ -209,6 +209,11 @@ The equivalent library setting is `analyzer.Config{FieldKinds: []string{"map", "
 The filter matches direct fields by underlying type, including named types
 and aliases. It takes precedence over field enforcement.
 
+For `type Box[T any] struct{ Value T }`, the `map` filter reports a missing
+`Value` in `Box[map[string]int]{}` and accepts `Box[int]{}`. If the field type
+is still a type parameter at the literal, the filter does not infer its kind
+from the constraint.
+
 | Kind | Matches | Risk when the field is nil |
 |------|---------|----------------------------|
 | `map` | Maps | Writing an entry panics. |

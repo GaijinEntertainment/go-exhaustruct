@@ -93,6 +93,17 @@ func TestAnalyzerFieldKinds(t *testing.T) {
 	}
 }
 
+func TestAnalyzerCombinedFieldKinds(t *testing.T) {
+	t.Parallel()
+
+	a, err := analyzer.NewAnalyzerWithConfig(analyzer.Config{
+		FieldKinds: []string{"map", "pointer", "chan"},
+	})
+	require.NoError(t, err)
+
+	analysistest.Run(t, testdataPath, a, "testdata/config/field_kinds/combined")
+}
+
 func TestAnalyzerReportFullTypePath(t *testing.T) {
 	t.Parallel()
 
