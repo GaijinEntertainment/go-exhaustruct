@@ -36,6 +36,7 @@ type Processor struct {
 	ignore     pattern.List //exhaustruct:optional
 	optional   pattern.List //exhaustruct:optional
 	allowEmpty pattern.List //exhaustruct:optional
+	fieldKinds []FieldKind  //exhaustruct:optional
 }
 
 type Option func(*Processor)
@@ -50,6 +51,13 @@ func WithIgnore(patterns pattern.List) Option {
 
 func WithOptional(patterns pattern.List) Option {
 	return func(p *Processor) { p.optional = patterns }
+}
+
+// FieldKind matches the underlying type of a field.
+type FieldKind func(types.Type) bool
+
+func WithFieldKinds(kinds []FieldKind) Option {
+	return func(p *Processor) { p.fieldKinds = kinds }
 }
 
 func WithAllowEmpty(patterns pattern.List) Option {
@@ -165,6 +173,14 @@ func (p *Processor) resolveStructFields(directives *directive.Index, strct *type
 			exported: f.Exported(),
 		}
 
+		// Keep excluded fields in declaration order for positional literals.
+		if !p.matchesFieldKind(f.Type()) {
+			field.optional = true
+			result.fields = append(result.fields, field)
+
+			continue
+		}
+
 		if f.Embedded() {
 			if embedded, ok := embeddedStruct(f.Type()); ok {
 				field.embedded = p.getStructFields(directives, embedded)
@@ -180,6 +196,21 @@ func (p *Processor) resolveStructFields(directives *directive.Index, strct *type
 	}
 
 	return result
+}
+
+func (p *Processor) matchesFieldKind(t types.Type) bool {
+	if len(p.fieldKinds) == 0 {
+		return true
+	}
+
+	underlying := t.Underlying()
+	for _, match := range p.fieldKinds {
+		if match(underlying) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (p *Processor) populateFields(directives *directive.Index, s *Struct, strct *types.Struct) {
